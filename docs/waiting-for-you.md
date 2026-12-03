@@ -9,6 +9,9 @@ This holds for every task, [research-only](research.md) ones too:
 - however many times in a row the agent asks (an interview of fifteen questions is fifteen waits and no review);
 - whether or not a report or a closing note is already there.
 
+A task that is done can still wait for you, when its closing note leaves you something: [what a finished task leaves
+for you](left-for-human.md).
+
 ## A chat-only task always waits
 
 A [chat-only task](chat.md) is a conversation: **every** stop of its agent waits for you, with or without the command
