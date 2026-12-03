@@ -15,6 +15,8 @@ use sw::store::tasks::{update, Change};
 mod guards;
 /// What keeps the space after `/exit` went in.
 mod after_exit;
+/// A done task whose note leaves you something: its closeout waits for your archive.
+mod left_for_you;
 /// The reviewer's round 15 probes: a directory git cannot read, a link turned into a file of the same text.
 mod round15;
 /// The reviewer's round 16 probes: a tracked file git is told to overlook.

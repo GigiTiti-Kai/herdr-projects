@@ -236,14 +236,18 @@ fn tidy_with(id: &str, delete_branch: &str, held: bool) {
 }
 /// A done task whose closing note leaves you something (store/left_for_human.rs) keeps its space, and with it its entry
 /// in herdr's sidebar, until you archive it: its clean-up waits for that (docs/left-for-human.md).
-pub fn held_for_you(t: &Task) -> bool { t.s("stage") == "done" && t.b(crate::store::left_for_human::FIELD) }
-/// You archive it: the clean-up that waited for you runs first, under its runner marker as any clean-up does.
-pub fn cleanup_held(id: &str) {
-    let Some(t) = get(id) else { return };
-    if !held_for_you(&t) || !t.at("tidy").is_object() { return; }
-    let Ok(Some(_)) = claim(id, "cleanup", |_| {}) else { return };
+/// Once you archived it while its closeout was still under way (`archiveAfterTidy`), it waits for you no more: the
+/// housekeeping pass carries its clean-up on and then archives it.
+pub fn held_for_you(t: &Task) -> bool { t.s("stage") == "done" && t.b(crate::store::left_for_human::FIELD) && !t.b("archiveAfterTidy") }
+/// You archive it: the clean-up that waited for you runs first, under its runner marker as any clean-up does. True
+/// while the record-only closeout it began still waits for the agent (closeout.rs): its space is not to close yet.
+pub fn cleanup_held(id: &str) -> bool {
+    let Some(t) = get(id) else { return false };
+    if !held_for_you(&t) || !t.at("tidy").is_object() { return false; }
+    let Ok(Some(_)) = claim(id, "cleanup", |_| {}) else { return false };
     tidy_with(id, &t.at("tidy").t("deleteBranch"), true);
     release(id, false);
+    get(id).is_some_and(|c| c.at("tidy").is_object() && c.at("closeout").has("was"))
 }
 /// Clean-up holds a runner marker like every other long step, so archive answers "busy" until it has ended.
 pub fn cleanup_job(id: &str, delete_branch: &str) {

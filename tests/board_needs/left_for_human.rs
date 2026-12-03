@@ -34,6 +34,10 @@ fn the_section_is_read_in_the_shapes_agents_write_it() {
     assert_eq!(items("## Waiting for the human\n- **None**\n"), Some(vec![]), "a bold none is none");
     assert_eq!(items("## Waiting for the human ##\n- Approve the maintenance window\n"), Some(vec!["Approve the maintenance window".to_string()]), "a heading with closing hashes");
     assert_eq!(items("## Waiting for the human\n- None\n\nThat is all.\n"), Some(vec![]), "a paragraph after it is no item");
+    let fenced = "## Waiting for the human\n- Approve the window\n\nA template:\n```markdown\n## Waiting for the human\nnone\n```\n";
+    assert_eq!(items(fenced), Some(vec!["Approve the window".to_string()]), "an example in a fence is no section");
+    assert_eq!(items("Use this shape:\n~~~\n## Waiting for the human\n- Sample approval\n~~~\n"), None, "a fenced example alone lists nothing");
+    assert_eq!(items(A_SECTION_EXAMPLE), None);
     assert_eq!(items("A section headed exactly \"Waiting for the human\" is required."), None, "words about the heading are not one");
     assert_eq!(items("Merged, nothing else."), None);
 }
@@ -74,11 +78,13 @@ fn none_or_no_section_leaves_it_done_and_leaving_done_drops_what_was_kept() {
     assert!(!task(&id).has("leftForHuman"));
 }
 
+const A_SECTION_EXAMPLE: &str = "```\n## Waiting for the human\n- OK to deploy\n```";
 /// A note written `ago` seconds ago.
-fn note(id: &str, file: &str, text: &str, ago: u64) {
+fn note(id: &str, file: &str, text: &str, ago: u64) { note_at(id, file, text, std::time::SystemTime::now() - std::time::Duration::from_secs(ago)); }
+fn note_at(id: &str, file: &str, text: &str, at: std::time::SystemTime) {
     let f = sw::store::files::dir_of(id).join(file);
     std::fs::write(&f, text).unwrap();
-    std::fs::File::options().write(true).open(&f).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(ago)).unwrap();
+    std::fs::File::options().write(true).open(&f).unwrap().set_modified(at).unwrap();
 }
 
 #[test]
@@ -157,4 +163,20 @@ fn through_the_whole_finish_line_the_last_message_clears_what_the_note_lists() {
     let t = settle(&id);
     assert_eq!(t.s("stage"), "done");
     assert!(!t.has("leftForHuman"), "{:?} said {:?}", t.at("leftForHuman"), t.s("said"));
+}
+
+#[test]
+fn within_one_millisecond_the_newer_note_still_decides() {
+    let w = world();
+    let id = w.add("Ship it");
+    let ms = std::time::UNIX_EPOCH + std::time::Duration::from_millis(1_700_000_000_000);
+    let us = |n: u64| ms + std::time::Duration::from_micros(n);
+    note_at(&id, "closing-note.md", "## Waiting for the human\nnone\n", us(100));
+    note_at(&id, "closing.md", "## Waiting for the human\n- OK to install\n", us(900));
+    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
+    assert_eq!(task(&id).at("leftForHuman"), &json!(["OK to install"]), "the newer one, 0.8 ms later");
+    note_at(&id, "closing-note.md", "## Waiting for the human\nnone\n", us(950));
+    sw::store::tasks::patch(&id, |t| t.put("stage", "working")).unwrap();
+    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
+    assert!(!task(&id).has("leftForHuman"), "now the none is the newer one");
 }

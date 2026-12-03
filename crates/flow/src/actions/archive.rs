@@ -15,7 +15,12 @@ use crate::store::tasks::{find, get, remove, update, update_wait, Change, Task};
 pub fn archive(id: &str) -> Res<Task> {
     let cur = find(id)?;
     if cur.b("archivedAt") { return Ok(cur); }
-    crate::land::cleanup::cleanup_held(cur.s("id")); // its clean-up waited for you (land/cleanup.rs: held_for_you)
+    // Its clean-up waited for you (land/cleanup.rs: held_for_you). Its closeout under way: archived once that is through.
+    // Asked again before then: the same answer, nothing closed.
+    if crate::land::cleanup::cleanup_held(cur.s("id")) || (cur.b("archiveAfterTidy") && cur.at("tidy").is_object()) {
+        update(cur.s("id"), |t| { t.put("archiveAfterTidy", true); Ok(Change::Write) })?;
+        return Err(Error::busy(format!("{} closes out first: its agent saves its record. It is archived by itself once that is through.", cur.s("id"))));
+    }
     let cur = find(id)?;
     let (mut workspace, mut socket) = (String::new(), String::new());
     let t = update(cur.s("id"), |t| {
@@ -24,7 +29,7 @@ pub fn archive(id: &str) -> Res<Task> {
         if SLOT_STAGES.contains(&t.s("stage")) || ["queued", "attempts"].contains(&t.s("stage")) || runner_alive(t) || t.b("autoMerge") || t.b("mergeIntent") {
             crate::fail!("{} is still active. Stop its agent first; an automatic merge must finish first.", t.s("id"));
         }
-        t.put("archivedAt", crate::clock::now());
+        t.put("archivedAt", crate::clock::now()); t.del("archiveAfterTidy");
         if t.at("link").b("workspace") && t.at("link").b("ownsWorkspace") { workspace = t.at("link").t("workspace"); socket = t.at("link").t("socket"); }
         Ok(Change::Write)
     })?;
