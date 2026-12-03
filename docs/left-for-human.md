@@ -43,7 +43,8 @@ Where the board reads it: what the task said last decides.
   or `Waiting for the human:`. The
   section ends at the next heading, at a line such as `Also noticed:` after its items, or at a paragraph past a blank
   line after them: a blank line between two items of its list ends nothing. An indented line under an item (a wrapped line, or
-  a paragraph of its own after a blank line) belongs to that item and is shown with it. A line such as `Also noticed:` before its
+  a paragraph of its own after a blank line, bold or not), and a line at the margin straight under a list item's text
+  (Markdown's lazy continuation), belong to that item and are shown with it. A line such as `Also noticed:` before its
   items only leads in to them.
 - `none`, `None.`, `**None**`, `n/a`, `nothing`, `なし`, `特になし`, alone on their line, or no lines at all: nothing is left, the
   task is done as ever. `None, but …` is an item.

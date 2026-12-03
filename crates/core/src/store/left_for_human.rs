@@ -49,22 +49,28 @@ pub fn items(note: &str) -> Option<Vec<String>> {
         }
     }).collect();
     let at = lines.iter().rposition(|l| bare(l).eq_ignore_ascii_case(HEADING))?;
-    let (mut out, mut begun, mut gap, mut kept): (Vec<String>, _, _, _) = (vec![], false, false, false);
+    // `bullet`: the item above is a list item (`- x`), not a plain line.
+    let (mut out, mut begun, mut gap, mut kept, mut bullet): (Vec<String>, _, _, _, _) = (vec![], false, false, false, false);
     for l in &lines[at + 1..] {
         if l.trim().is_empty() { gap = begun; continue; }
-        if is_heading(l) { break; }
-        // An indented line that is no item of its own belongs to the item above it, as Markdown reads a list: a wrapped
-        // line, or a paragraph of its own under it after a blank line. It goes on that item; the list goes on after it.
-        if begun && l.starts_with([' ', '\t']) && listed(l).is_none() {
+        let (own, indented) = (listed(l), l.starts_with([' ', '\t']));
+        // A line at the margin that opens what comes next: a `#` heading, a bold line, "Also noticed:".
+        let opener = l.trim_start().starts_with('#') || (!indented && (is_heading(l) || l.trim().ends_with([':', '：'])));
+        // A line that is no item of its own belongs to the item above it, as Markdown reads a list: indented (a wrapped
+        // line, or a paragraph of its own under it, after a blank line too, bold or not), or straight under a list
+        // item's text at the margin (a lazy continuation). It goes on that item, and the list goes on after it.
+        if begun && own.is_none() && !opener && (indented || (bullet && !gap)) {
             if kept { if let Some(last) = out.last_mut() { last.push(' '); last.push_str(l.trim()); } }
+            gap = false;
             continue;
         }
+        if is_heading(l) { break; }
         // Past a blank line only more of its list goes on: a paragraph after it is no item of it.
         if gap && listed(l).is_none() { break; }
         // A line such as "Also noticed:" after its items ends it; before them it only leads in to them.
         if listed(l).is_none() && l.trim().ends_with([':', '：']) { if begun { break; } continue; }
-        begun = true;
-        let item = listed(l).unwrap_or(l.trim());
+        (begun, gap, bullet) = (true, false, own.is_some());
+        let item = own.unwrap_or(l.trim());
         kept = !item.is_empty() && !is_none(item);
         if kept { out.push(item.to_string()); }
     }
