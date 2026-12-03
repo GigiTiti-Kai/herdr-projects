@@ -134,3 +134,27 @@ fn what_it_said_last_decides_and_an_older_note_brings_nothing_back() {
     assert_eq!(done().at("leftForHuman"), &json!(["OK to install"]));
     assert_eq!(row(&id).s("state"), "blocked");
 }
+
+#[test]
+fn last_words_kept_before_the_turn_ended_still_outdate_the_note_copied_at_its_end() {
+    // The keeper kept the last words while the agent worked; at the turn's end the finish line copies the older note
+    // (with an approval) to closing.md, then says the words are this turn's.
+    let w = world();
+    let id = w.add("Ship it");
+    sw::store::tasks::set(&id, json!({ "said": "Done.\n\n## Waiting for the human\nnone\n" })).unwrap();
+    note(&id, "closing.md", "## Waiting for the human\n- OK to install into production\n", 0);
+    sw::store::tasks::patch(&id, |t| sw::store::left_for_human::said_now(t)).unwrap();
+    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
+    assert!(!task(&id).has("leftForHuman"), "{:?}", task(&id).at("leftForHuman"));
+}
+
+#[test]
+fn through_the_whole_finish_line_the_last_message_clears_what_the_note_lists() {
+    let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
+    w.script(json!({ "worker": [{ "files": { "f.txt": "v1\n" }, "commit": "v1", "note": "## Waiting for the human\n- OK to install\n", "said": "Done.\n\n## Waiting for the human\nnone\n" }] }));
+    let id = to_approval(&w, "Ship it");
+    sw::actions::finish_line::approve(&id, None, false).unwrap();
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "done");
+    assert!(!t.has("leftForHuman"), "{:?} said {:?}", t.at("leftForHuman"), t.s("said"));
+}

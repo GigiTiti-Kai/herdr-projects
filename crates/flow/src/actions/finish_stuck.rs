@@ -36,7 +36,7 @@ pub fn finish_stuck(cur: &Task) -> Res<Said> {
         if let Some(n) = &note { h.put("note", n.0); }
         let seq = t.at("eventSeq").clone(); t.put("eventsHandled", seq); t.put("events", json!([]));
         for k in ["turnBy", "expectedWake", "selfBlocked"] { t.put(k, Value::Null); }
-        t.put("turnOpen", false); t.put("said", said.clone());
+        t.put("turnOpen", false); t.put("said", said.clone()); crate::store::left_for_human::said_now(t);
         t.put("stage", "checking"); t.put("msg", ""); t.put("since", now());
         Ok(Change::Write)
     })?;

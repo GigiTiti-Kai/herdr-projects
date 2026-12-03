@@ -54,7 +54,10 @@ pub fn items(note: &str) -> Option<Vec<String>> {
 /// Real time in ms, not the board's clock: it is compared with the files' own times.
 fn wall_ms(t: std::time::SystemTime) -> i64 { t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0) }
 /// When its last words (`said`) changed, kept beside them (`saidAt`): store/tasks.rs calls this on every change.
-pub fn stamp_said(t: &mut Obj, before: &Value) { if t.at("said") != before { t.put("saidAt", wall_ms(std::time::SystemTime::now())); } }
+pub fn stamp_said(t: &mut Obj, before: &Value) { if t.at("said") != before { said_now(t); } }
+/// Its last words are this turn's, also when they read as before (the keeper kept them while the agent worked): the
+/// finish line says so after it copied the note (finish/turn_ended.rs), so that an older note never outdates them.
+pub fn said_now(t: &mut Obj) { t.put("saidAt", wall_ms(std::time::SystemTime::now())); }
 /// What the task's closing note leaves for you, by what it said last. Its newest note (`closing.md`, the copy the finish
 /// line kept, or `closing-note.md`, the one its agent wrote) decides, with or without the heading: an older note brings
 /// nothing back. Its last words decide instead when they have the heading and are newer than that note. Nothing when
@@ -64,7 +67,8 @@ pub fn of(t: &Obj) -> Vec<String> {
     if t.b("as") { ids.push(t.t("as")); } // a kept attempt's note is in the attempt's own folder
     let notes = ["closing.md", "closing-note.md"].into_iter().flat_map(|f| ids.iter().map(move |id| dir_of(id).join(f)));
     let note = notes.filter_map(|f| Some((wall_ms(std::fs::metadata(&f).ok()?.modified().ok()?), std::fs::read_to_string(&f).ok()?))).max_by_key(|n| n.0);
-    let said = items(t.s("said")).filter(|_| note.as_ref().is_none_or(|n| t.i("saidAt") > n.0));
+    // Same millisecond: the last words win, as they come last in a turn (and are stamped after the note's copy).
+    let said = items(t.s("said")).filter(|_| note.as_ref().is_none_or(|n| t.i("saidAt") >= n.0));
     said.or_else(|| note.and_then(|n| items(&n.1))).unwrap_or_default()
 }
 /// Kept on the task when it reaches done; dropped when it leaves done (sent back, talked to again).

@@ -29,7 +29,9 @@ Where the board reads it: what the task said last decides.
   finish line kept) or `closing-note.md` (the note its agent wrote). With the heading, its items; without it, nothing.
   An older note neither hides nor brings back anything.
 - Its last words (the agent's last message, `said` in its `task.json`, with the time they came in, `saidAt`) decide
-  instead when they have the heading and came in after that note. Last words without the heading change nothing.
+  instead when they have the heading and came in after that note (or in the same millisecond). The end of a turn
+  counts as when they came in, also when the board kept the same words while the agent was still at work: the note
+  copied at that end never outdates them. Last words without the heading change nothing.
 
 - The heading may be written as `## Waiting for the human`, `## Waiting for the human ##`, `**Waiting for the human**`
   or `Waiting for the human:`. The
