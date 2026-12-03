@@ -15,6 +15,8 @@ use crate::store::tasks::{find, get, remove, update, update_wait, Change, Task};
 pub fn archive(id: &str) -> Res<Task> {
     let cur = find(id)?;
     if cur.b("archivedAt") { return Ok(cur); }
+    crate::land::cleanup::cleanup_held(cur.s("id")); // its clean-up waited for you (land/cleanup.rs: held_for_you)
+    let cur = find(id)?;
     let (mut workspace, mut socket) = (String::new(), String::new());
     let t = update(cur.s("id"), |t| {
         if t.b("archivedAt") { return Ok(Change::Keep); }

@@ -166,6 +166,26 @@ fn a_task_that_came_to_need_you_is_read_once_and_not_while_quiet_and_nothing_fro
 }
 
 #[test]
+fn a_task_that_asked_during_the_call_and_then_is_done_with_something_left_for_you_is_read_again() {
+    let w = world();
+    let _log = fake_eleven(); put_key();
+    let id = w.add("Ship it");
+    web(&w, "board", json!({}));
+    start_web("test");
+    let alerts = || feed::feed(&call::get().unwrap()).arr("items").iter().filter(|i| i.s("kind") == "alert").map(|i| i.t("text")).collect::<Vec<_>>();
+    assert!(alerts().is_empty());
+    sw::store::tasks::set(&id, json!({ "stage": "asks", "kind": "question" })).unwrap();
+    assert_eq!(alerts().len(), 1, "its question");
+    sw::store::tasks::set(&id, json!({ "stage": "working" })).unwrap();
+    sw::store::tasks::set(&id, json!({ "stage": "done" })).unwrap();
+    sw::store::tasks::set(&id, json!({ "leftForHuman": ["OK to install"] })).unwrap();
+    let a = alerts();
+    assert!(a.len() == 1 && a[0].contains("needs you: Ship it"), "done with something left for you is news again: {a:?}");
+    call::end("test");
+    sw::voice::eleven::set_fake(None);
+}
+
+#[test]
 fn the_answer_of_whoever_the_call_talks_to_is_read_back_once_when_it_stands_still() {
     let w = world_with(Opts { repo: true, settings: json!({ "coordinator.agent": "claude", "review.when": "never" }), ..Default::default() });
     let home = w.base.join("home-coord"); std::fs::create_dir_all(&home).unwrap();

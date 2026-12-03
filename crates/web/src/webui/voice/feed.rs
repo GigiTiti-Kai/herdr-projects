@@ -38,7 +38,7 @@ pub fn feed(c: &Obj) -> Value {
     if board::page_of(c).is_some() { call::set_target(&t); }
     let alerts: Vec<(String, String)> = g.s.items.iter().filter(|r| r.has("title") && !r.b("archivedAt")).filter_map(|r| {
         let ev = crate::notify::event_of(r);
-        (!ev.is_empty()).then(|| (format!("{}:{}", r.s("id"), ev), format!("{} {ev}: {}", crate::board::tags::number_tag(r, &g.s.data.keys, &g.s.scope, true), crate::text::cut(r.s("title"), 80))))
+        (!ev.is_empty()).then(|| (format!("{}:{}:{}", r.s("id"), ev, r.s("stage")), format!("{} {ev}: {}", crate::board::tags::number_tag(r, &g.s.data.keys, &g.s.scope, true), crate::text::cut(r.s("title"), 80))))
     }).collect();
     drop(g);
     let target_key = format!("{}|{}|{}", t.id, t.reply, t.scope);

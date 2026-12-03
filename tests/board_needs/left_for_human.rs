@@ -32,6 +32,7 @@ fn the_section_is_read_in_the_shapes_agents_write_it() {
     }
     assert_eq!(items("## Waiting for the human\n- Install the merged main\n\n- Turn on X\n\nThanks for reading.\n"), two, "a blank line inside the list ends nothing");
     assert_eq!(items("## Waiting for the human\n- **None**\n"), Some(vec![]), "a bold none is none");
+    assert_eq!(items("## Waiting for the human ##\n- Approve the maintenance window\n"), Some(vec!["Approve the maintenance window".to_string()]), "a heading with closing hashes");
     assert_eq!(items("## Waiting for the human\n- None\n\nThat is all.\n"), Some(vec![]), "a paragraph after it is no item");
     assert_eq!(items("A section headed exactly \"Waiting for the human\" is required."), None, "words about the heading are not one");
     assert_eq!(items("Merged, nothing else."), None);
@@ -39,7 +40,7 @@ fn the_section_is_read_in_the_shapes_agents_write_it() {
 
 #[test]
 fn a_done_task_whose_note_leaves_you_something_waits_for_you_until_archived() {
-    let (_w, id) = merged_with("Merged.\n\n## Waiting for the human\n- OK to install the merged main into production\n");
+    let (w, id) = merged_with("Merged.\n\n## Waiting for the human\n- OK to install the merged main into production\n");
     let t = task(&id);
     assert_eq!(t.at("leftForHuman"), &json!(["OK to install the merged main into production"]));
     let r = row(&id);
@@ -48,8 +49,17 @@ fn a_done_task_whose_note_leaves_you_something_waits_for_you_until_archived() {
     assert_eq!(group_of(&as_row(&r)), "needs you");
     // Archiving every done task leaves it: it waits for you. Archiving it alone is how you say it is seen to.
     assert_eq!(sw::actions::archive_done::left_why(&as_row(&r)), "waiting");
+    // Its clean-up waits for you: its space stays, and with it its entry in herdr's sidebar, which says it needs you.
+    let t = task(&id);
+    assert!(!t.b("cleaned") && t.at("link").b("workspace") && t.b("tidy"), "{t:?}");
+    assert!(!w.state().arr("workspaces").is_empty());
+    sw::housekeeping::housekeeping(&w.socket, sw::housekeeping::Force::Yes);
+    assert!(!task(&id).b("cleaned"), "the housekeeping pass leaves it too");
     sw::actions::archive::archive(&id).unwrap();
     assert_eq!(row(&id).s("state"), "done");
+    let t = task(&id);
+    assert!(t.b("cleaned") && t.b("archivedAt") && !t.at("link").b("workspace"), "archived: the clean-up ran: {t:?}");
+    assert_eq!(w.state().arr("workspaces").len(), 0);
 }
 
 #[test]
@@ -96,4 +106,20 @@ fn the_coordinators_entry_in_herdrs_sidebar_names_the_done_tasks_that_wait_for_y
     sw::coordinator::sidebar::tell_sidebar(&w.socket);
     let meta = w.state().arr("metadata").last().map(|m| m.arr("args").iter().map(text).collect::<Vec<_>>().join(" ")).unwrap_or_default();
     assert!(meta.contains(&format!("--display-agent Coordinator · ")) && meta.contains(&format!(" · {} waits for you", short(&id))), "{meta}");
+}
+
+#[test]
+fn the_kept_copy_of_the_last_note_decides_and_an_older_note_brings_nothing_back() {
+    let w = world();
+    let id = w.add("Ship it");
+    let dir = sw::store::files::dir_of(&id);
+    std::fs::write(dir.join("closing.md"), "## Waiting for the human\n- OK to install\n").unwrap();
+    std::fs::write(dir.join("closing-note.md"), "## Waiting for the human\n- OK to install\n").unwrap();
+    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
+    assert_eq!(task(&id).at("leftForHuman"), &json!(["OK to install"]));
+    sw::store::tasks::patch(&id, |t| t.put("stage", "working")).unwrap();
+    std::fs::write(dir.join("closing.md"), "## Waiting for the human\nnone\n").unwrap();
+    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
+    assert!(!task(&id).has("leftForHuman"), "the latest note cleared it");
+    assert_eq!(row(&id).s("state"), "done");
 }

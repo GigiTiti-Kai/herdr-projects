@@ -181,7 +181,9 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
 }
 /// After landing: remove the leftovers when that is safe, and say where they are when it is not. A task that ended with
 /// nothing to land is tidied the same way, only its branch is deleted just when git calls it merged.
-pub fn tidy(id: &str, delete_branch: &str) {
+pub fn tidy(id: &str, delete_branch: &str) { tidy_with(id, delete_branch, false) }
+/// `held`: run also a clean-up that waits for you (`held_for_you`).
+fn tidy_with(id: &str, delete_branch: &str, held: bool) {
     let Some(t) = get(id) else { return };
     if t.b("archivedAt") { return; }
     // Kept as it is (`workspace.cleanup` off): its temporary files go all the same, as far as its open agent lets them.
@@ -190,6 +192,7 @@ pub fn tidy(id: &str, delete_branch: &str) {
         if !crate::leftovers::said(n).is_empty() { let _ = update_wait(id, 10000, |c| { if c.s("stage") != "done" { return Ok(Change::Keep); } let m = crate::leftovers::with_said(c.s("msg"), n); c.put("msg", m); Ok(Change::Write) }); }
         return;
     }
+    if held_for_you(&t) && !held { return; }
     // The task as it ended: a turn started since (typed in the agent's own terminal) means it is no longer over.
     let armed = t.at("armedAt").clone();
     let same = move |c: &Task| c.s("stage") == "done" && !c.b("archivedAt") && *c.at("armedAt") == armed;
@@ -230,6 +233,17 @@ pub fn tidy(id: &str, delete_branch: &str) {
         let more = crate::attempts::adopt::discard_all(id);
         if !more.is_empty() { let _ = update_wait(id, 10000, |t| { let mut k = strings(t.at("kept")); k.extend(more.clone()); t.put("kept", k); let m = t.t("msg"); t.put("msg", format!("{m}{} Kept: {}", if m.ends_with('.') { "" } else { "." }, more.join(", "))); Ok(Change::Write) }); }
     }
+}
+/// A done task whose closing note leaves you something (store/left_for_human.rs) keeps its space, and with it its entry
+/// in herdr's sidebar, until you archive it: its clean-up waits for that (docs/left-for-human.md).
+pub fn held_for_you(t: &Task) -> bool { t.s("stage") == "done" && t.b(crate::store::left_for_human::FIELD) }
+/// You archive it: the clean-up that waited for you runs first, under its runner marker as any clean-up does.
+pub fn cleanup_held(id: &str) {
+    let Some(t) = get(id) else { return };
+    if !held_for_you(&t) || !t.at("tidy").is_object() { return; }
+    let Ok(Some(_)) = claim(id, "cleanup", |_| {}) else { return };
+    tidy_with(id, &t.at("tidy").t("deleteBranch"), true);
+    release(id, false);
 }
 /// Clean-up holds a runner marker like every other long step, so archive answers "busy" until it has ended.
 pub fn cleanup_job(id: &str, delete_branch: &str) {

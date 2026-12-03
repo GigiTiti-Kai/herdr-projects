@@ -7,9 +7,9 @@ use crate::json::*;
 pub const HEADING: &str = "Waiting for the human";
 pub const FIELD: &str = "leftForHuman";
 
-/// The line's words without the marks of a heading: `## X`, `**X**`, `X:`.
+/// The line's words without the marks of a heading: `## X`, `## X ##`, `**X**`, `X:`.
 fn bare(line: &str) -> &str {
-    let l = line.trim().trim_start_matches('#').trim();
+    let l = line.trim().trim_start_matches('#').trim().trim_end_matches('#').trim();
     let l = l.trim_matches(|c| c == '*' || c == '_').trim();
     l.trim_end_matches([':', '：']).trim_end_matches(|c| c == '*' || c == '_').trim()
 }
@@ -51,17 +51,15 @@ pub fn items(note: &str) -> Option<Vec<String>> {
     }
     Some(out)
 }
-/// What the task's closing note leaves for you: every item of every place that has the heading (the note its agent
-/// wrote, the copy the finish line kept, its last words), once each. One that says "none" hides nothing another lists.
-/// Nothing when none has it (a task from before the rule).
+/// What the task's closing note leaves for you, from the first place that has the heading: `closing.md`, the copy of
+/// its last note the finish line kept, first, so that neither an older note nor another one overrules it; then the note
+/// its agent wrote, then its last words. Nothing when none has it (a task from before the rule).
 pub fn of(t: &Obj) -> Vec<String> {
     let mut ids = vec![t.t("id")];
     if t.b("as") { ids.push(t.t("as")); } // a kept attempt's note is in the attempt's own folder
-    let files = ids.iter().flat_map(|id| ["closing-note.md", "closing.md"].map(|f| dir_of(id).join(f)));
-    let notes = files.filter_map(|f| std::fs::read_to_string(f).ok()).chain(["said", "summary"].map(|k| t.t(k)));
-    let mut out: Vec<String> = vec![];
-    for i in notes.filter_map(|n| items(&n)).flatten() { if !out.contains(&i) { out.push(i); } }
-    out
+    let files = ["closing.md", "closing-note.md"].into_iter().flat_map(|f| ids.iter().map(move |id| dir_of(id).join(f)));
+    let mut notes = files.filter_map(|f| std::fs::read_to_string(f).ok()).chain(["said", "summary"].map(|k| t.t(k)));
+    notes.find_map(|n| items(&n)).unwrap_or_default()
 }
 /// Kept on the task when it reaches done; dropped when it leaves done (sent back, talked to again).
 pub fn keep(t: &mut Obj, was: &str) {
