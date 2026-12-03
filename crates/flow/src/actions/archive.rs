@@ -18,13 +18,24 @@ pub fn archive(id: &str) -> Res<Task> {
     // Its clean-up waited for you (land/cleanup.rs: held_for_you). Its closeout under way: archived once that is through.
     // Asked again before then: the same answer, nothing closed.
     if crate::land::cleanup::cleanup_held(cur.s("id")) || (cur.b("archiveAfterTidy") && cur.at("tidy").is_object()) {
-        update(cur.s("id"), |t| { t.put("archiveAfterTidy", true); Ok(Change::Write) })?;
+        update(cur.s("id"), |t| { t.put("archiveAfterTidy", crate::clock::now()); Ok(Change::Write) })?;
         return Err(Error::busy(format!("{} closes out first: its agent saves its record. It is archived by itself once that is through.", cur.s("id"))));
     }
-    let cur = find(id)?;
+    archive_if(cur.s("id"), &|_| true)
+}
+/// The archive you asked for while its closeout went on (`archiveAfterTidy`), once its clean-up closed its space: by
+/// the housekeeping pass. Decided under the task's lock, never on the pass's older look: a task taken up again since
+/// (which drops the request: store/left_for_human.rs) is left as it is, and so is one cleaned up only before you asked
+/// (a closeout held since closed nothing: `cleaned` is of an earlier round).
+pub fn archive_deferred(id: &str) -> Res<Task> {
+    archive_if(id, &|t| t.s("stage") == "done" && t.i("archiveAfterTidy") > 0 && t.i("cleaned") >= t.i("archiveAfterTidy") && !t.b("tidy"))
+}
+fn archive_if(id: &str, when: &dyn Fn(&Task) -> bool) -> Res<Task> {
+    let mut not_now = false;
     let (mut workspace, mut socket) = (String::new(), String::new());
-    let t = update(cur.s("id"), |t| {
+    let t = update(id, |t| {
         if t.b("archivedAt") { return Ok(Change::Keep); }
+        if !when(t) { not_now = true; return Ok(Change::Keep); }
         if runner_alive(t) && t.at("runner").s("job") == "cleanup" { return Err(Error::busy(format!("{} is busy cleaning up after its merge. Try again in a moment.", t.s("id")))); }
         if SLOT_STAGES.contains(&t.s("stage")) || ["queued", "attempts"].contains(&t.s("stage")) || runner_alive(t) || t.b("autoMerge") || t.b("mergeIntent") {
             crate::fail!("{} is still active. Stop its agent first; an automatic merge must finish first.", t.s("id"));
@@ -33,6 +44,7 @@ pub fn archive(id: &str) -> Res<Task> {
         if t.at("link").b("workspace") && t.at("link").b("ownsWorkspace") { workspace = t.at("link").t("workspace"); socket = t.at("link").t("socket"); }
         Ok(Change::Write)
     })?;
+    if not_now { return Ok(t); }
     let before = crate::land::cleanup_ends::before_archive(&t); // sorted while its panes are there (cleanup_ends.rs)
     let mut closed = false;
     if !workspace.is_empty() && same_socket(&socket, &current_socket()) {

@@ -194,3 +194,29 @@ fn notes_a_hundred_nanoseconds_apart_are_still_told_apart() {
     sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
     assert_eq!(task(&id).at("leftForHuman"), &json!(["OK to install"]));
 }
+
+#[test]
+fn a_deferred_archive_is_decided_on_the_task_as_it_is_now_never_on_an_older_look() {
+    let w = world();
+    let id = w.add("Ship it");
+    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
+    sw::store::tasks::set(&id, json!({ "archiveAfterTidy": 5, "cleaned": 6 })).unwrap();
+    // the housekeeping pass looked here; meanwhile the task is taken up again and done with a new approval
+    let older_look = task(&id);
+    sw::store::tasks::patch(&id, |t| t.put("stage", "working")).unwrap();
+    std::fs::write(sw::store::files::dir_of(&id).join("closing.md"), "## Waiting for the human\n- OK to install v2\n").unwrap();
+    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
+    assert!(older_look.b("archiveAfterTidy"));
+    sw::actions::archive::archive_deferred(older_look.s("id")).unwrap();
+    let t = task(&id);
+    assert!(!t.b("archivedAt") && !t.has("archiveAfterTidy"), "{t:?}");
+    assert_eq!(row(&id).s("state"), "blocked", "its new approval still waits for you");
+    // asked for in this round, but cleaned up only in an earlier one (its closeout held since): nothing by itself
+    sw::store::tasks::set(&id, json!({ "archiveAfterTidy": 7 })).unwrap();
+    sw::actions::archive::archive_deferred(&id).unwrap();
+    assert!(!task(&id).b("archivedAt"));
+    // its clean-up through after you asked: archived
+    sw::store::tasks::set(&id, json!({ "cleaned": 8 })).unwrap();
+    sw::actions::archive::archive_deferred(&id).unwrap();
+    assert!(task(&id).b("archivedAt"));
+}

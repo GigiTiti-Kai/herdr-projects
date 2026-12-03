@@ -64,7 +64,7 @@ fn pass(socket: &str, force: Force) {
         }
         // Archived by you while its closeout went on: archived now that its clean-up closed its space (land/cleanup.rs).
         // A closeout held instead (not proved in time) closes nothing by itself: its line says so, and archiving is yours.
-        for t in tasks.iter().filter(|t| t.b("archiveAfterTidy") && !t.b("archivedAt") && !t.b("tidy") && t.b("cleaned") && !runner_alive(t)) { let _ = crate::actions::archive::archive(t.s("id")); }
+        for t in tasks.iter().filter(|t| t.b("archiveAfterTidy") && !t.b("archivedAt") && !runner_alive(t)) { let _ = crate::actions::archive::archive_deferred(t.s("id")); }
         crate::notify::notify_pass(&list(ListOpts::default()));
         resync(&tasks, socket);
         // A chat that changed the code, and you are done with it: its one review (finish/chat.rs).
