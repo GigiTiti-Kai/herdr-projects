@@ -63,6 +63,17 @@ fn a_closeout_not_proved_in_time_after_you_archived_closes_nothing_by_itself() {
     assert!(c.s("msg").contains("closeout 未確認"), "{}", c.s("msg"));
     assert!(!c.b("archivedAt") && open(&w, &c) && !c.b("cleaned"), "{c:?}");
     assert_eq!(c.at("closeout").s("phase"), "checkpointing");
+    // taken up again instead, then done with a new approval: the archive asked for before is gone with that round
+    sw::store::tasks::patch(&id, |t| t.put("stage", "working")).unwrap();
+    assert!(!task(&id).has("archiveAfterTidy"));
+    std::fs::write(sw::store::files::dir_of(&id).join("closing.md"), "## Waiting for the human\n- OK to install v2\n").unwrap();
+    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
+    assert_eq!(task(&id).at("leftForHuman"), &json!(["OK to install v2"]));
+    assert!(sw::land::cleanup::held_for_you(&task(&id)), "its clean-up waits for you again");
+    sw::clock::advance(LATE);
+    for _ in 0..3 { pass(&w, &id); }
+    let c = task(&id);
+    assert!(!c.b("archivedAt") && Path::new(c.s("worktree")).exists(), "nothing archived or removed by itself: {c:?}");
     // archiving it now is yours: as for any held closeout, that closes its space
     sw::actions::archive::archive(&id).unwrap();
     assert!(task(&id).b("archivedAt") && !open(&w, &task(&id)));

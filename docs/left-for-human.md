@@ -13,7 +13,8 @@ section and keeps its lines on the task (`leftForHuman` in its `task.json`). Whi
   `workspace.closeout` on, that clean-up first has its agent save its record: archiving then answers that it closes out
   first, closes nothing while the closeout waits for the agent, and the task is archived by itself once the closeout is
   through and its space closed. A closeout not proved in time is held, as any (its line says why), and closes nothing by
-  itself: archiving it then is yours, and closes its space;
+  itself: archiving it then is yours, and closes its space. Taken up again before then, the archive you asked for goes with
+  that round: what a later round leaves you waits for you anew;
 - its row waits for you, in the board's **needs you** section (the web board shows the same list), with the `!` mark
   and the line `Waiting for you: <item>; <item>`;
 - `board.notify`, the voice chat's status and automations hear of it as `needs you`, as of any task that waits for you;

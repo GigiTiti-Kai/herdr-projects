@@ -95,11 +95,13 @@ pub fn of(t: &Obj) -> Vec<String> {
     said.or_else(|| note.and_then(|n| items(&n.1))).unwrap_or_default()
 }
 fn count(note: &str) -> usize { items(note).map(|v| v.len()).unwrap_or(0) }
-/// Kept on the task when it reaches done; dropped when it leaves done (sent back, talked to again).
+/// Kept on the task when it reaches done; dropped when it leaves done (sent back, talked to again), and so is an archive
+/// you asked for while its closeout went on (`archiveAfterTidy`, actions/archive.rs): it was for that round's work, never
+/// for what a later round leaves you.
 pub fn keep(t: &mut Obj, was: &str) {
     if t.s("stage") == "done" && was != "done" {
         let left = of(t);
         if left.is_empty() { t.del(FIELD); } else { t.put(FIELD, left); }
-    } else if t.s("stage") != "done" && t.has(FIELD) { t.del(FIELD); }
+    } else if t.s("stage") != "done" { t.del(FIELD); t.del("archiveAfterTidy"); }
 }
 
