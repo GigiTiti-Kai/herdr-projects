@@ -49,17 +49,24 @@ pub fn items(note: &str) -> Option<Vec<String>> {
         }
     }).collect();
     let at = lines.iter().rposition(|l| bare(l).eq_ignore_ascii_case(HEADING))?;
-    let (mut out, mut begun, mut gap) = (vec![], false, false);
+    let (mut out, mut begun, mut gap, mut kept): (Vec<String>, _, _, _) = (vec![], false, false, false);
     for l in &lines[at + 1..] {
         if l.trim().is_empty() { gap = begun; continue; }
         if is_heading(l) { break; }
+        // An indented line that is no item of its own belongs to the item above it, as Markdown reads a list: a wrapped
+        // line, or a paragraph of its own under it after a blank line. It goes on that item; the list goes on after it.
+        if begun && l.starts_with([' ', '\t']) && listed(l).is_none() {
+            if kept { if let Some(last) = out.last_mut() { last.push(' '); last.push_str(l.trim()); } }
+            continue;
+        }
         // Past a blank line only more of its list goes on: a paragraph after it is no item of it.
         if gap && listed(l).is_none() { break; }
         // A line such as "Also noticed:" after its items ends it; before them it only leads in to them.
         if listed(l).is_none() && l.trim().ends_with([':', '：']) { if begun { break; } continue; }
         begun = true;
         let item = listed(l).unwrap_or(l.trim());
-        if !item.is_empty() && !is_none(item) { out.push(item.to_string()); }
+        kept = !item.is_empty() && !is_none(item);
+        if kept { out.push(item.to_string()); }
     }
     Some(out)
 }

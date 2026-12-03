@@ -42,7 +42,8 @@ Where the board reads it: what the task said last decides.
 - The heading may be written as `## Waiting for the human`, `## Waiting for the human ##`, `**Waiting for the human**`
   or `Waiting for the human:`. The
   section ends at the next heading, at a line such as `Also noticed:` after its items, or at a paragraph past a blank
-  line after them: a blank line between two items of its list ends nothing. A line such as `Also noticed:` before its
+  line after them: a blank line between two items of its list ends nothing. An indented line under an item (a wrapped line, or
+  a paragraph of its own after a blank line) belongs to that item and is shown with it. A line such as `Also noticed:` before its
   items only leads in to them.
 - `none`, `None.`, `**None**`, `n/a`, `nothing`, `なし`, `特になし`, alone on their line, or no lines at all: nothing is left, the
   task is done as ever. `None, but …` is an item.
