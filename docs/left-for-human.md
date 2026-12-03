@@ -41,11 +41,12 @@ Where the board reads it: what the task said last decides.
 
 - The heading may be written as `## Waiting for the human`, `## Waiting for the human ##`, `**Waiting for the human**`
   or `Waiting for the human:`. The
-  section ends at the next heading, at a line such as `Also noticed:` after its items, or at a paragraph past a blank
-  line after them: a blank line between two items of its list ends nothing. An indented line under an item (a wrapped line, or
-  a paragraph of its own after a blank line, bold or not), and a line at the margin straight under a list item's text
-  (Markdown's lazy continuation), belong to that item and are shown with it. A line such as `Also noticed:` before its
-  items only leads in to them.
+  section ends at the next heading, or at a paragraph past a blank line after its items (`Also noticed:`, `**Notes**`):
+  a blank line between two items of its list ends nothing. An indented line under an item (a wrapped line, or a
+  paragraph of its own after a blank line), and any line at the margin straight under a list item's text, bold or ending
+  in a colon (Markdown's lazy continuation), belong to that item and are shown with it: only a `#` heading interrupts
+  that. So leave a blank line, or use a `#` heading, before what follows the section. A line such as `Also noticed:`
+  before its items only leads in to them.
 - `none`, `None.`, `**None**`, `n/a`, `nothing`, `なし`, `特になし`, alone on their line, or no lines at all: nothing is left, the
   task is done as ever. `None, but …` is an item.
 - What is in a fenced block (```` ``` ```` or `~~~`, three or more) is an example, never the section: a template quoted

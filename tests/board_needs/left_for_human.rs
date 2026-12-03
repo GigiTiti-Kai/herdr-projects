@@ -22,7 +22,7 @@ fn merged_with(note: &str) -> (World, String) {
 fn the_section_is_read_in_the_shapes_agents_write_it() {
     let two = Some(vec!["Install the merged main".to_string(), "Turn on X".to_string()]);
     assert_eq!(items("Done.\n\n## Waiting for the human\n- Install the merged main\n- Turn on X\n\n## Also noticed\n- y"), two);
-    assert_eq!(items("**Waiting for the human**\n\n1. OK to deploy\nAlso noticed:\n- z"), Some(vec!["OK to deploy".to_string()]));
+    assert_eq!(items("**Waiting for the human**\n\n1. OK to deploy\n\nAlso noticed:\n- z"), Some(vec!["OK to deploy".to_string()]));
     assert_eq!(items("Waiting for the human:\nInstall the merged main\nTurn on X\n"), two);
     assert_eq!(items("## Waiting for the human\nThe following need your OK:\n- Install the merged main\n- Turn on X\n"), two, "a lead-in is no item");
     assert_eq!(items("## Waiting for the human\n以下が残っています：\n- 本番への反映\n"), Some(vec!["本番への反映".to_string()]));
@@ -40,6 +40,9 @@ fn the_section_is_read_in_the_shapes_agents_write_it() {
     assert_eq!(items("## Waiting for the human\n- Approve the production install.\n\n  **It runs the migration.**\n\n- Confirm the maintenance window.\n"), Some(both("**It runs the migration.**")), "a bold paragraph inside an item");
     assert_eq!(items("## Waiting for the human\n- Approve the production install.\n\n  It runs the migration,\nso pick a quiet hour.\n\n- Confirm the maintenance window.\n"), Some(both("It runs the migration, so pick a quiet hour.")), "a lazily wrapped paragraph");
     assert_eq!(items("## Waiting for the human\n- Approve the production install.\nIt runs the migration.\n- Confirm the maintenance window.\n"), Some(both("It runs the migration.")), "a lazy line straight under the item");
+    assert_eq!(items("## Waiting for the human\n- Approve the production install.\n**Maintenance can wait until Friday.**\n- Confirm the maintenance window.\n"), Some(both("**Maintenance can wait until Friday.**")), "a bold lazy line");
+    assert_eq!(items("## Waiting for the human\n- Approve the production install.\nIt needs these steps:\n- Confirm the maintenance window.\n"), Some(both("It needs these steps:")), "a lazy line ending in a colon");
+    assert_eq!(items("## Waiting for the human\n- Approve the production install.\n## Also noticed\n- z\n"), Some(vec!["Approve the production install.".to_string()]), "a # heading straight under it still ends it");
     assert_eq!(items("## Waiting for the human ##\n- Approve the maintenance window\n"), Some(vec!["Approve the maintenance window".to_string()]), "a heading with closing hashes");
     assert_eq!(items("## Waiting for the human\n- None\n\nThat is all.\n"), Some(vec![]), "a paragraph after it is no item");
     let fenced = "## Waiting for the human\n- Approve the window\n\nA template:\n```markdown\n## Waiting for the human\nnone\n```\n";

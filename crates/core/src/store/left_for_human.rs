@@ -54,12 +54,11 @@ pub fn items(note: &str) -> Option<Vec<String>> {
     for l in &lines[at + 1..] {
         if l.trim().is_empty() { gap = begun; continue; }
         let (own, indented) = (listed(l), l.starts_with([' ', '\t']));
-        // A line at the margin that opens what comes next: a `#` heading, a bold line, "Also noticed:".
-        let opener = l.trim_start().starts_with('#') || (!indented && (is_heading(l) || l.trim().ends_with([':', '：'])));
         // A line that is no item of its own belongs to the item above it, as Markdown reads a list: indented (a wrapped
-        // line, or a paragraph of its own under it, after a blank line too, bold or not), or straight under a list
-        // item's text at the margin (a lazy continuation). It goes on that item, and the list goes on after it.
-        if begun && own.is_none() && !opener && (indented || (bullet && !gap)) {
+        // line, or a paragraph of its own under it, after a blank line too), or straight under a list item's text at the
+        // margin (a lazy continuation), bold or ending in a colon all the same. Only a `#` heading at the margin
+        // interrupts it. It goes on that item, and the list goes on after it: shown rather than buried.
+        if begun && own.is_none() && (indented || (bullet && !gap && !l.starts_with('#'))) {
             if kept { if let Some(last) = out.last_mut() { last.push(' '); last.push_str(l.trim()); } }
             gap = false;
             continue;
