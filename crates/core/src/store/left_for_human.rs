@@ -25,10 +25,11 @@ fn listed(line: &str) -> Option<&str> {
     if digits > 0 { if let Some(r) = l[digits..].strip_prefix(". ").or_else(|| l[digits..].strip_prefix(") ")) { return Some(r.trim()); } }
     None
 }
+/// "none" and its kin with nothing after them but punctuation: "None, but …" is an item, shown rather than buried.
 fn is_none(item: &str) -> bool {
     let l = item.trim().to_lowercase();
-    let first: String = l.chars().take_while(|c| c.is_alphanumeric() || *c == '/').collect();
-    ["none", "n/a", "nothing"].contains(&first.as_str()) || ["なし", "無し", "特になし", "特に無し"].iter().any(|w| l.starts_with(w))
+    let l = l.trim_end_matches(|c: char| c.is_whitespace() || c.is_ascii_punctuation() || "。．、！".contains(c));
+    ["none", "n/a", "nothing", "なし", "無し", "特になし", "特に無し"].contains(&l)
 }
 /// The items under the last "Waiting for the human" heading of a note; None when the note has no such heading.
 pub fn items(note: &str) -> Option<Vec<String>> {
@@ -37,8 +38,9 @@ pub fn items(note: &str) -> Option<Vec<String>> {
     let mut out = vec![];
     for l in &lines[at + 1..] {
         if l.trim().is_empty() { if out.is_empty() { continue; } break; }
-        // The next heading ends it, and so does a line such as "Also noticed:" that is not one of its items.
-        if is_heading(l) || (listed(l).is_none() && l.trim().ends_with([':', '：'])) { break; }
+        if is_heading(l) { break; }
+        // A line such as "Also noticed:" after its items ends it; before them it only leads in to them.
+        if listed(l).is_none() && l.trim().ends_with([':', '：']) { if out.is_empty() { continue; } break; }
         let item = listed(l).unwrap_or(l.trim());
         if !item.is_empty() && !is_none(item) { out.push(item.to_string()); }
     }

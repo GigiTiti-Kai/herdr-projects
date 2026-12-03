@@ -24,6 +24,9 @@ fn the_section_is_read_in_the_shapes_agents_write_it() {
     assert_eq!(items("Done.\n\n## Waiting for the human\n- Install the merged main\n- Turn on X\n\n## Also noticed\n- y"), two);
     assert_eq!(items("**Waiting for the human**\n\n1. OK to deploy\nAlso noticed:\n- z"), Some(vec!["OK to deploy".to_string()]));
     assert_eq!(items("Waiting for the human:\nInstall the merged main\nTurn on X\n"), two);
+    assert_eq!(items("## Waiting for the human\nThe following need your OK:\n- Install the merged main\n- Turn on X\n"), two, "a lead-in is no item");
+    assert_eq!(items("## Waiting for the human\n以下が残っています：\n- 本番への反映\n"), Some(vec!["本番への反映".to_string()]));
+    assert_eq!(items("## Waiting for the human\n- None from this task, but the install needs your OK\n- なし（ただし本番は要承認）\n").map(|v| v.len()), Some(2), "none with more after it is shown");
     for none in ["Waiting for the human:\nnone\n", "## Waiting for the human\n- None.\n", "## Waiting for the human\nなし\n", "## Waiting for the human\n- 特になし。\n", "## Waiting for the human\n"] {
         assert_eq!(items(none), Some(vec![]), "{none}");
     }
