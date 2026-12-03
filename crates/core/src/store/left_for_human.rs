@@ -56,17 +56,24 @@ fn wall_ms(t: std::time::SystemTime) -> i64 { t.duration_since(std::time::UNIX_E
 /// When its last words (`said`) changed, kept beside them (`saidAt`): store/tasks.rs calls this on every change.
 pub fn stamp_said(t: &mut Obj, before: &Value) { if t.at("said") != before { said_now(t); } }
 /// Its last words are this turn's, also when they read as before (the keeper kept them while the agent worked): the
-/// finish line says so after it copied the note (finish/turn_ended.rs), so that an older note never outdates them.
-pub fn said_now(t: &mut Obj) { t.put("saidAt", wall_ms(std::time::SystemTime::now())); }
+/// finish line says so after it copied the note (finish/turn_ended.rs), so that an older note never outdates them. At
+/// least as new as its notes: the wall clock can step back under load (WSL).
+pub fn said_now(t: &mut Obj) {
+    let newest = notes_of(t).filter_map(|f| Some(wall_ms(std::fs::metadata(f).ok()?.modified().ok()?))).max().unwrap_or(0);
+    t.put("saidAt", wall_ms(std::time::SystemTime::now()).max(newest));
+}
+/// Its closing notes: `closing.md` and `closing-note.md`, in its own folder and a kept attempt's.
+fn notes_of(t: &Obj) -> impl Iterator<Item = std::path::PathBuf> {
+    let mut ids = vec![t.t("id")];
+    if t.b("as") { ids.push(t.t("as")); } // a kept attempt's note is in the attempt's own folder
+    ["closing.md", "closing-note.md"].into_iter().flat_map(move |f| ids.clone().into_iter().map(move |id| dir_of(&id).join(f)))
+}
 /// What the task's closing note leaves for you, by what it said last. Its newest note (`closing.md`, the copy the finish
 /// line kept, or `closing-note.md`, the one its agent wrote) decides, with or without the heading: an older note brings
 /// nothing back. Its last words decide instead when they have the heading and are newer than that note. Nothing when
 /// none has it (a task from before the rule).
 pub fn of(t: &Obj) -> Vec<String> {
-    let mut ids = vec![t.t("id")];
-    if t.b("as") { ids.push(t.t("as")); } // a kept attempt's note is in the attempt's own folder
-    let notes = ["closing.md", "closing-note.md"].into_iter().flat_map(|f| ids.iter().map(move |id| dir_of(id).join(f)));
-    let note = notes.filter_map(|f| Some((wall_ms(std::fs::metadata(&f).ok()?.modified().ok()?), std::fs::read_to_string(&f).ok()?))).max_by_key(|n| n.0);
+    let note = notes_of(t).filter_map(|f| Some((wall_ms(std::fs::metadata(&f).ok()?.modified().ok()?), std::fs::read_to_string(&f).ok()?))).max_by_key(|n| n.0);
     // Same millisecond: the last words win, as they come last in a turn (and are stamped after the note's copy).
     let said = items(t.s("said")).filter(|_| note.as_ref().is_none_or(|n| t.i("saidAt") >= n.0));
     said.or_else(|| note.and_then(|n| items(&n.1))).unwrap_or_default()
