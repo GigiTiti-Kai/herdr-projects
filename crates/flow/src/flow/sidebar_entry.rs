@@ -58,6 +58,11 @@ pub fn entry_of(t: &Obj, who_is: &str, now: i64) -> Entry {
 pub fn reviewer_entry(t: &Obj, now: i64) -> Entry { entry_of(t, who::REVIEWER, now) }
 /// The Coordinator's: its name and where it stands as the line above the board's box says it, and its last message.
 pub fn coordinator_entry(state_word: &str, waiting: usize, said: &str) -> Entry { named_coordinator_entry(COORDINATOR, state_word, waiting, said) }
+/// The same with more after where it stands: the done tasks that wait for you (coordinator/sidebar.rs).
+pub fn with_more(mut e: Entry, more: &str) -> Entry {
+    if !more.is_empty() { e.place = format!("{}{SEP}{more}", e.place); e.stands = cut(&e.place); }
+    e
+}
 /// Any coordinator's, under its own name ("vm-str coordinator").
 pub fn named_coordinator_entry(name: &str, state_word: &str, waiting: usize, said: &str) -> Entry {
     let place = format!("{name}{SEP}{}", coordinator_status(state_word, waiting));

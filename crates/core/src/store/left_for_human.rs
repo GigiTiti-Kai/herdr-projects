@@ -25,9 +25,11 @@ fn listed(line: &str) -> Option<&str> {
     if digits > 0 { if let Some(r) = l[digits..].strip_prefix(". ").or_else(|| l[digits..].strip_prefix(") ")) { return Some(r.trim()); } }
     None
 }
-/// "none" and its kin with nothing after them but punctuation: "None, but …" is an item, shown rather than buried.
+/// "none" and its kin, bold or not, with nothing after them but punctuation: "None, but …" is an item, shown rather
+/// than buried.
 fn is_none(item: &str) -> bool {
     let l = item.trim().to_lowercase();
+    let l = l.trim_matches(|c| "*_`".contains(c));
     let l = l.trim_end_matches(|c: char| c.is_whitespace() || c.is_ascii_punctuation() || "。．、！".contains(c));
     ["none", "n/a", "nothing", "なし", "無し", "特になし", "特に無し"].contains(&l)
 }
@@ -35,25 +37,31 @@ fn is_none(item: &str) -> bool {
 pub fn items(note: &str) -> Option<Vec<String>> {
     let lines: Vec<&str> = note.lines().collect();
     let at = lines.iter().rposition(|l| bare(l).eq_ignore_ascii_case(HEADING))?;
-    let mut out = vec![];
+    let (mut out, mut begun, mut gap) = (vec![], false, false);
     for l in &lines[at + 1..] {
-        if l.trim().is_empty() { if out.is_empty() { continue; } break; }
+        if l.trim().is_empty() { gap = begun; continue; }
         if is_heading(l) { break; }
+        // Past a blank line only more of its list goes on: a paragraph after it is no item of it.
+        if gap && listed(l).is_none() { break; }
         // A line such as "Also noticed:" after its items ends it; before them it only leads in to them.
-        if listed(l).is_none() && l.trim().ends_with([':', '：']) { if out.is_empty() { continue; } break; }
+        if listed(l).is_none() && l.trim().ends_with([':', '：']) { if begun { break; } continue; }
+        begun = true;
         let item = listed(l).unwrap_or(l.trim());
         if !item.is_empty() && !is_none(item) { out.push(item.to_string()); }
     }
     Some(out)
 }
-/// What the task's closing note leaves for you: from the first place that has the heading, of the note its agent
-/// wrote, the copy the finish line kept, and its last words. Nothing when none has it (a task from before the rule).
+/// What the task's closing note leaves for you: every item of every place that has the heading (the note its agent
+/// wrote, the copy the finish line kept, its last words), once each. One that says "none" hides nothing another lists.
+/// Nothing when none has it (a task from before the rule).
 pub fn of(t: &Obj) -> Vec<String> {
     let mut ids = vec![t.t("id")];
     if t.b("as") { ids.push(t.t("as")); } // a kept attempt's note is in the attempt's own folder
     let files = ids.iter().flat_map(|id| ["closing-note.md", "closing.md"].map(|f| dir_of(id).join(f)));
     let notes = files.filter_map(|f| std::fs::read_to_string(f).ok()).chain(["said", "summary"].map(|k| t.t(k)));
-    notes.filter_map(|n| items(&n)).next().unwrap_or_default()
+    let mut out: Vec<String> = vec![];
+    for i in notes.filter_map(|n| items(&n)).flatten() { if !out.contains(&i) { out.push(i); } }
+    out
 }
 /// Kept on the task when it reaches done; dropped when it leaves done (sent back, talked to again).
 pub fn keep(t: &mut Obj, was: &str) {

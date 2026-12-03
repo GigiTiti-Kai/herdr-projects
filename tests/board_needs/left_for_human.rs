@@ -30,6 +30,9 @@ fn the_section_is_read_in_the_shapes_agents_write_it() {
     for none in ["Waiting for the human:\nnone\n", "## Waiting for the human\n- None.\n", "## Waiting for the human\nなし\n", "## Waiting for the human\n- 特になし。\n", "## Waiting for the human\n"] {
         assert_eq!(items(none), Some(vec![]), "{none}");
     }
+    assert_eq!(items("## Waiting for the human\n- Install the merged main\n\n- Turn on X\n\nThanks for reading.\n"), two, "a blank line inside the list ends nothing");
+    assert_eq!(items("## Waiting for the human\n- **None**\n"), Some(vec![]), "a bold none is none");
+    assert_eq!(items("## Waiting for the human\n- None\n\nThat is all.\n"), Some(vec![]), "a paragraph after it is no item");
     assert_eq!(items("A section headed exactly \"Waiting for the human\" is required."), None, "words about the heading are not one");
     assert_eq!(items("Merged, nothing else."), None);
 }
@@ -59,4 +62,38 @@ fn none_or_no_section_leaves_it_done_and_leaving_done_drops_what_was_kept() {
     let (_w, id) = merged_with("## Waiting for the human\n- Restart the board\n");
     sw::store::tasks::patch(&id, |t| t.put("stage", "stopped")).unwrap();
     assert!(!task(&id).has("leftForHuman"));
+}
+
+#[test]
+fn a_none_in_one_note_hides_nothing_another_lists() {
+    let w = world();
+    let id = w.add("Ship it");
+    let dir = sw::store::files::dir_of(&id);
+    std::fs::write(dir.join("closing.md"), "## Waiting for the human\n- OK to install into production\n").unwrap();
+    std::fs::write(dir.join("closing-note.md"), "## Waiting for the human\nnone\n").unwrap();
+    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
+    let t = task(&id);
+    assert_eq!(t.at("leftForHuman"), &json!(["OK to install into production"]));
+    // board.notify, the voice status and automations all hear of it as of any task that needs you
+    assert_eq!(sw::notify::event_of(&t), "needs you");
+    // herdr's sidebar: the task's own pane goes with its clean-up, the coordinator's entry names it
+    let co = sw::coordinator::co::Co::top(&w.socket);
+    assert_eq!(sw::coordinator::sidebar::left_line(&co), format!("{} waits for you", short(&id)));
+    let e = sw::flow::sidebar_entry::with_more(sw::flow::sidebar_entry::coordinator_entry("idle", 0, ""), &sw::coordinator::sidebar::left_line(&co));
+    assert_eq!(e.stands, format!("Coordinator · idle · {} waits for you", short(&id)));
+    sw::actions::archive::archive(&id).unwrap();
+    assert_eq!(sw::coordinator::sidebar::left_line(&co), "");
+}
+
+#[test]
+fn the_coordinators_entry_in_herdrs_sidebar_names_the_done_tasks_that_wait_for_you() {
+    let w = crate::coordinator_messages::coord_world_with(json!({}));
+    let id = w.add("Ship it");
+    sw::coordinator::requests::send(&w.root, "hi", false, "", &w.socket).unwrap();
+    flush(); sw::runner::drain_jobs(&|job, id, extra| { sw::jobs::run_job(job, id, extra); flush(); });
+    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
+    sw::store::tasks::set(&id, json!({ "leftForHuman": ["OK to install"] })).unwrap();
+    sw::coordinator::sidebar::tell_sidebar(&w.socket);
+    let meta = w.state().arr("metadata").last().map(|m| m.arr("args").iter().map(text).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+    assert!(meta.contains(&format!("--display-agent Coordinator · ")) && meta.contains(&format!(" · {} waits for you", short(&id))), "{meta}");
 }

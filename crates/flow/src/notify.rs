@@ -15,6 +15,8 @@ pub fn event_of(t: &Obj) -> &'static str {
     if st == "attempts" { return if attempts_of(t).iter().any(|c| ["asks", "reviewneeds"].contains(&c.s("stage"))) { "needs you" } else { "" }; }
     if st == "failed" || st == "nosummary" { return "failed"; }
     if st == "approval" { return if t.b("failure") || t.b("prFailure") || t.b("syncBlocked") { "needs you" } else { "ready to approve" }; }
+    // Done, with something its closing note leaves for you (store/left_for_human.rs).
+    if st == "done" && t.b(crate::store::left_for_human::FIELD) { return "needs you"; }
     ""
 }
 fn noted(t: &Obj, event: &str) -> bool { t.at("notice").s("event") == event && (event.is_empty() || t.at("notice").s("stage") == t.s("stage")) }
