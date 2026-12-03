@@ -62,8 +62,9 @@ fn pass(socket: &str, force: Force) {
             if get(t.s("id")).is_none_or(|c| runner_alive(&c)) { continue; }
             if due(&format!("tidy-{}", key(t.s("id"))), 30000) { spawn_runner("cleanup", t.s("id"), if t.at("tidy").s("deleteBranch") == "merged" { &["--merged"] } else { &[] }); }
         }
-        // Archived by you while its closeout went on: archived now that its clean-up is through (land/cleanup.rs).
-        for t in tasks.iter().filter(|t| t.b("archiveAfterTidy") && !t.b("archivedAt") && !t.b("tidy") && !runner_alive(t)) { let _ = crate::actions::archive::archive(t.s("id")); }
+        // Archived by you while its closeout went on: archived now that its clean-up closed its space (land/cleanup.rs).
+        // A closeout held instead (not proved in time) closes nothing by itself: its line says so, and archiving is yours.
+        for t in tasks.iter().filter(|t| t.b("archiveAfterTidy") && !t.b("archivedAt") && !t.b("tidy") && t.b("cleaned") && !runner_alive(t)) { let _ = crate::actions::archive::archive(t.s("id")); }
         crate::notify::notify_pass(&list(ListOpts::default()));
         resync(&tasks, socket);
         // A chat that changed the code, and you are done with it: its one review (finish/chat.rs).

@@ -12,7 +12,8 @@ section and keeps its lines on the task (`leftForHuman` in its `task.json`). Whi
   says it needs you. Archiving it runs the clean-up first (its worktree, branch and space go as for any done task). With
   `workspace.closeout` on, that clean-up first has its agent save its record: archiving then answers that it closes out
   first, closes nothing while the closeout waits for the agent, and the task is archived by itself once the closeout is
-  through and its space closed;
+  through and its space closed. A closeout not proved in time is held, as any (its line says why), and closes nothing by
+  itself: archiving it then is yours, and closes its space;
 - its row waits for you, in the board's **needs you** section (the web board shows the same list), with the `!` mark
   and the line `Waiting for you: <item>; <item>`;
 - `board.notify`, the voice chat's status and automations hear of it as `needs you`, as of any task that waits for you;
@@ -28,11 +29,12 @@ task's does. What was kept stays on the task: restoring it (or undoing the archi
 
 Where the board reads it: what the task said last decides.
 
-- Its newest note decides, by the file's time (to the microsecond; at the very same time, the one that lists more): `closing.md` in the task's folder (the copy of its last closing note the
-  finish line kept) or `closing-note.md` (the note its agent wrote). With the heading, its items; without it, nothing.
-  An older note neither hides nor brings back anything.
-- Its last words (the agent's last message, `said` in its `task.json`, with the time they came in, `saidAt`) decide
-  instead when they have the heading and came in after that note (or in the same millisecond). The end of a turn
+- Its newest note decides, by the file's time (to the nanosecond; at the very same time, the one that lists more):
+  `closing.md` in the task's folder (the copy of its last closing note the finish line kept) or `closing-note.md` (the
+  note its agent wrote). With the heading, its items; without it, nothing. An older note neither hides nor brings back
+  anything.
+- Its last words (the agent's last message, `said` in its `task.json`, with the time they came in, `saidAtNs`) decide
+  instead when they have the heading and came in after that note (or at the same nanosecond). The end of a turn
   counts as when they came in, also when the board kept the same words while the agent was still at work: the note
   copied at that end never outdates them. Last words without the heading change nothing.
 
@@ -43,8 +45,9 @@ Where the board reads it: what the task said last decides.
   items only leads in to them.
 - `none`, `None.`, `**None**`, `n/a`, `nothing`, `なし`, `特になし`, alone on their line, or no lines at all: nothing is left, the
   task is done as ever. `None, but …` is an item.
-- What is in a fenced block (```` ``` ```` or `~~~`) is an example, never the section: a template quoted after the
-  real section neither hides it nor adds its own items.
+- What is in a fenced block (```` ``` ```` or `~~~`, three or more) is an example, never the section: a template quoted
+  after the real section neither hides it nor adds its own items. As Markdown reads it, only a fence of the same mark,
+  at least as long, closes one: a shorter fence or the other mark inside is part of the example.
 - A note with no such heading leaves nothing: tasks from before the rule are done as they were.
 - Anything else under the heading is an item. When in doubt the board shows it rather than bury it.
 - The section is read once, when the task reaches done. A task that leaves done (talked to again, sent back) drops what

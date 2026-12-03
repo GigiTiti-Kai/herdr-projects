@@ -38,6 +38,9 @@ fn the_section_is_read_in_the_shapes_agents_write_it() {
     assert_eq!(items(fenced), Some(vec!["Approve the window".to_string()]), "an example in a fence is no section");
     assert_eq!(items("Use this shape:\n~~~\n## Waiting for the human\n- Sample approval\n~~~\n"), None, "a fenced example alone lists nothing");
     assert_eq!(items(A_SECTION_EXAMPLE), None);
+    let longer = "## Waiting for the human\n- Approve the window\n\n````markdown\n```\n## Waiting for the human\nnone\n```\n````\n";
+    assert_eq!(items(longer), Some(vec!["Approve the window".to_string()]), "a shorter fence inside a longer one closes nothing");
+    assert_eq!(items("~~~\n```\n## Waiting for the human\n- Sample only\n```\n~~~\n"), None, "a fence of the other mark inside closes nothing");
     assert_eq!(items("A section headed exactly \"Waiting for the human\" is required."), None, "words about the heading are not one");
     assert_eq!(items("Merged, nothing else."), None);
 }
@@ -179,4 +182,15 @@ fn within_one_millisecond_the_newer_note_still_decides() {
     sw::store::tasks::patch(&id, |t| t.put("stage", "working")).unwrap();
     sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
     assert!(!task(&id).has("leftForHuman"), "now the none is the newer one");
+}
+
+#[test]
+fn notes_a_hundred_nanoseconds_apart_are_still_told_apart() {
+    let w = world();
+    let id = w.add("Ship it");
+    let at = |ns: u64| std::time::UNIX_EPOCH + std::time::Duration::from_nanos(ns);
+    note_at(&id, "closing-note.md", "## Waiting for the human\n- Stale one\n- Stale two\n", at(1_700_000_000_000_000_000));
+    note_at(&id, "closing.md", "## Waiting for the human\n- OK to install\n", at(1_700_000_000_000_000_100));
+    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
+    assert_eq!(task(&id).at("leftForHuman"), &json!(["OK to install"]));
 }

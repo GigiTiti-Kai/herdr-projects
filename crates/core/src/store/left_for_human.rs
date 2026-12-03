@@ -35,12 +35,18 @@ fn is_none(item: &str) -> bool {
 }
 /// The items under the last "Waiting for the human" heading of a note; None when the note has no such heading.
 pub fn items(note: &str) -> Option<Vec<String>> {
-    // What is in a fenced block (``` or ~~~) is an example, never the section: those lines are left out.
-    let mut fenced = false;
+    // What is in a fenced block is an example, never the section: those lines are left out. As Markdown reads a fence:
+    // three or more ` or ~ open it, and only a line of the same mark, at least as long and with nothing after, closes it.
+    let mut open: Option<(char, usize)> = None;
     let lines: Vec<&str> = note.lines().filter(|l| {
-        let fence = ["```", "~~~"].iter().any(|f| l.trim_start().starts_with(f));
-        if fence { fenced = !fenced; }
-        !fence && !fenced
+        let s = l.trim_start();
+        let c = s.chars().next().filter(|c| *c == '`' || *c == '~');
+        let run = c.map(|c| s.chars().take_while(|x| *x == c).count()).unwrap_or(0);
+        match (open, c) {
+            (None, Some(c)) if run >= 3 => { open = Some((c, run)); false }
+            (Some((o, n)), Some(c)) if c == o && run >= n && s[run..].trim().is_empty() => { open = None; false }
+            _ => open.is_none(),
+        }
     }).collect();
     let at = lines.iter().rposition(|l| bare(l).eq_ignore_ascii_case(HEADING))?;
     let (mut out, mut begun, mut gap) = (vec![], false, false);
@@ -57,18 +63,19 @@ pub fn items(note: &str) -> Option<Vec<String>> {
     }
     Some(out)
 }
-/// Real time in ms, to the microsecond, not the board's clock: it is compared with the files' own times, which may fall
-/// in one millisecond.
-fn wall_ms(t: std::time::SystemTime) -> f64 { t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as f64 / 1e6).unwrap_or(0.0) }
-fn mtime(f: &std::path::Path) -> Option<f64> { Some(wall_ms(std::fs::metadata(f).ok()?.modified().ok()?)) }
-/// When its last words (`said`) changed, kept beside them (`saidAt`): store/tasks.rs calls this on every change.
+/// Real time in whole nanoseconds, not the board's clock: it is compared with the files' own times, which may fall in
+/// one millisecond, and as whole numbers, never two that differ taken for the same.
+fn wall_ns(t: std::time::SystemTime) -> u64 { t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0) }
+fn mtime(f: &std::path::Path) -> Option<u64> { Some(wall_ns(std::fs::metadata(f).ok()?.modified().ok()?)) }
+const SAID_AT: &str = "saidAtNs";
+/// When its last words (`said`) changed, kept beside them (`saidAtNs`): store/tasks.rs calls this on every change.
 pub fn stamp_said(t: &mut Obj, before: &Value) { if t.at("said") != before { said_now(t); } }
 /// Its last words are this turn's, also when they read as before (the keeper kept them while the agent worked): the
 /// finish line says so after it copied the note (finish/turn_ended.rs), so that an older note never outdates them. At
 /// least as new as its notes: the wall clock can step back under load (WSL).
 pub fn said_now(t: &mut Obj) {
-    let newest = notes_of(t).filter_map(|f| mtime(&f)).fold(0.0, f64::max);
-    t.put("saidAt", wall_ms(std::time::SystemTime::now()).max(newest));
+    let newest = notes_of(t).filter_map(|f| mtime(&f)).max().unwrap_or(0);
+    t.put(SAID_AT, wall_ns(std::time::SystemTime::now()).max(newest));
 }
 /// Its closing notes: `closing.md` and `closing-note.md`, in its own folder and a kept attempt's.
 fn notes_of(t: &Obj) -> impl Iterator<Item = std::path::PathBuf> {
@@ -82,10 +89,9 @@ fn notes_of(t: &Obj) -> impl Iterator<Item = std::path::PathBuf> {
 /// none has it (a task from before the rule).
 pub fn of(t: &Obj) -> Vec<String> {
     // The newest by the file's time; at the very same time, the one that lists more: shown rather than buried.
-    let note = notes_of(t).filter_map(|f| Some((mtime(&f)?, std::fs::read_to_string(&f).ok()?)))
-        .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| count(&a.1).cmp(&count(&b.1))));
+    let note = notes_of(t).filter_map(|f| Some((mtime(&f)?, std::fs::read_to_string(&f).ok()?))).max_by_key(|n| (n.0, count(&n.1)));
     // At the same time the last words win, as they come last in a turn (and are stamped after the note's copy).
-    let said = items(t.s("said")).filter(|_| note.as_ref().is_none_or(|n| t.f("saidAt") >= n.0));
+    let said = items(t.s("said")).filter(|_| note.as_ref().is_none_or(|n| t.at(SAID_AT).as_u64().unwrap_or(0) >= n.0));
     said.or_else(|| note.and_then(|n| items(&n.1))).unwrap_or_default()
 }
 fn count(note: &str) -> usize { items(note).map(|v| v.len()).unwrap_or(0) }
