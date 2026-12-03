@@ -23,9 +23,13 @@ section and keeps its lines on the task (`leftForHuman` in its `task.json`). Whi
 **Archive it once you have seen to what it leaves you.** That is how you say so: its row then goes, as any archived
 task's does. What was kept stays on the task: restoring it (or undoing the archive) brings the row back to needs you.
 
-Where the board reads it, the first that has the heading: `closing.md` in the task's folder (the copy of its last
-closing note the finish line kept), then the note its agent wrote (`closing-note.md`), then the agent's last words.
-`closing.md` decides: what an older or another note says neither hides nor brings back what it lists.
+Where the board reads it: what the task said last decides.
+
+- Its newest note decides, by the file's time: `closing.md` in the task's folder (the copy of its last closing note the
+  finish line kept) or `closing-note.md` (the note its agent wrote). With the heading, its items; without it, nothing.
+  An older note neither hides nor brings back anything.
+- Its last words (the agent's last message, `said` in its `task.json`, with the time they came in, `saidAt`) decide
+  instead when they have the heading and came in after that note. Last words without the heading change nothing.
 
 - The heading may be written as `## Waiting for the human`, `## Waiting for the human ##`, `**Waiting for the human**`
   or `Waiting for the human:`. The

@@ -74,13 +74,19 @@ fn none_or_no_section_leaves_it_done_and_leaving_done_drops_what_was_kept() {
     assert!(!task(&id).has("leftForHuman"));
 }
 
+/// A note written `ago` seconds ago.
+fn note(id: &str, file: &str, text: &str, ago: u64) {
+    let f = sw::store::files::dir_of(id).join(file);
+    std::fs::write(&f, text).unwrap();
+    std::fs::File::options().write(true).open(&f).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(ago)).unwrap();
+}
+
 #[test]
-fn a_none_in_one_note_hides_nothing_another_lists() {
+fn an_older_note_saying_none_hides_nothing_the_newest_lists() {
     let w = world();
     let id = w.add("Ship it");
-    let dir = sw::store::files::dir_of(&id);
-    std::fs::write(dir.join("closing.md"), "## Waiting for the human\n- OK to install into production\n").unwrap();
-    std::fs::write(dir.join("closing-note.md"), "## Waiting for the human\nnone\n").unwrap();
+    note(&id, "closing-note.md", "## Waiting for the human\nnone\n", 60);
+    note(&id, "closing.md", "## Waiting for the human\n- OK to install into production\n", 10);
     sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
     let t = task(&id);
     assert_eq!(t.at("leftForHuman"), &json!(["OK to install into production"]));
@@ -109,17 +115,22 @@ fn the_coordinators_entry_in_herdrs_sidebar_names_the_done_tasks_that_wait_for_y
 }
 
 #[test]
-fn the_kept_copy_of_the_last_note_decides_and_an_older_note_brings_nothing_back() {
+fn what_it_said_last_decides_and_an_older_note_brings_nothing_back() {
     let w = world();
     let id = w.add("Ship it");
-    let dir = sw::store::files::dir_of(&id);
-    std::fs::write(dir.join("closing.md"), "## Waiting for the human\n- OK to install\n").unwrap();
-    std::fs::write(dir.join("closing-note.md"), "## Waiting for the human\n- OK to install\n").unwrap();
-    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
-    assert_eq!(task(&id).at("leftForHuman"), &json!(["OK to install"]));
-    sw::store::tasks::patch(&id, |t| t.put("stage", "working")).unwrap();
-    std::fs::write(dir.join("closing.md"), "## Waiting for the human\nnone\n").unwrap();
-    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
-    assert!(!task(&id).has("leftForHuman"), "the latest note cleared it");
-    assert_eq!(row(&id).s("state"), "done");
+    note(&id, "closing.md", "## Waiting for the human\n- OK to install\n", 120);
+    note(&id, "closing-note.md", "## Waiting for the human\n- OK to install\n", 120);
+    let done = || { sw::store::tasks::patch(&id, |t| t.put("stage", "working")).unwrap(); sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap(); task(&id) };
+    assert_eq!(done().at("leftForHuman"), &json!(["OK to install"]));
+    // a newer copy of its note with no section at all: nothing is left, the older note brings nothing back
+    note(&id, "closing.md", "Fixed what the review asked.\n", 60);
+    assert!(!done().has("leftForHuman"));
+    // its last words, newer than every note, list none: the older note's approval stays cleared
+    note(&id, "closing.md", "## Waiting for the human\n- OK to install\n", 30);
+    sw::store::tasks::set(&id, json!({ "said": "Done.\n\n## Waiting for the human\nnone\n" })).unwrap();
+    assert!(!done().has("leftForHuman"), "the newest words cleared it");
+    // last words without the section say nothing either way: the note decides
+    sw::store::tasks::set(&id, json!({ "said": "Done." })).unwrap();
+    assert_eq!(done().at("leftForHuman"), &json!(["OK to install"]));
+    assert_eq!(row(&id).s("state"), "blocked");
 }

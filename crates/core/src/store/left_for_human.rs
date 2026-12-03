@@ -51,15 +51,21 @@ pub fn items(note: &str) -> Option<Vec<String>> {
     }
     Some(out)
 }
-/// What the task's closing note leaves for you, from the first place that has the heading: `closing.md`, the copy of
-/// its last note the finish line kept, first, so that neither an older note nor another one overrules it; then the note
-/// its agent wrote, then its last words. Nothing when none has it (a task from before the rule).
+/// Real time in ms, not the board's clock: it is compared with the files' own times.
+fn wall_ms(t: std::time::SystemTime) -> i64 { t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0) }
+/// When its last words (`said`) changed, kept beside them (`saidAt`): store/tasks.rs calls this on every change.
+pub fn stamp_said(t: &mut Obj, before: &Value) { if t.at("said") != before { t.put("saidAt", wall_ms(std::time::SystemTime::now())); } }
+/// What the task's closing note leaves for you, by what it said last. Its newest note (`closing.md`, the copy the finish
+/// line kept, or `closing-note.md`, the one its agent wrote) decides, with or without the heading: an older note brings
+/// nothing back. Its last words decide instead when they have the heading and are newer than that note. Nothing when
+/// none has it (a task from before the rule).
 pub fn of(t: &Obj) -> Vec<String> {
     let mut ids = vec![t.t("id")];
     if t.b("as") { ids.push(t.t("as")); } // a kept attempt's note is in the attempt's own folder
-    let files = ["closing.md", "closing-note.md"].into_iter().flat_map(|f| ids.iter().map(move |id| dir_of(id).join(f)));
-    let mut notes = files.filter_map(|f| std::fs::read_to_string(f).ok()).chain(["said", "summary"].map(|k| t.t(k)));
-    notes.find_map(|n| items(&n)).unwrap_or_default()
+    let notes = ["closing.md", "closing-note.md"].into_iter().flat_map(|f| ids.iter().map(move |id| dir_of(id).join(f)));
+    let note = notes.filter_map(|f| Some((wall_ms(std::fs::metadata(&f).ok()?.modified().ok()?), std::fs::read_to_string(&f).ok()?))).max_by_key(|n| n.0);
+    let said = items(t.s("said")).filter(|_| note.as_ref().is_none_or(|n| t.i("saidAt") > n.0));
+    said.or_else(|| note.and_then(|n| items(&n.1))).unwrap_or_default()
 }
 /// Kept on the task when it reaches done; dropped when it leaves done (sent back, talked to again).
 pub fn keep(t: &mut Obj, was: &str) {

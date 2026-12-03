@@ -98,7 +98,9 @@ pub fn update_wait(id: &str, wait_ms: i64, f: impl FnOnce(&mut Task) -> Res<Chan
             let w = t.at("watch").clone();
             t.put("lastLine", json!({ "msg": w.s("msg"), "at": w.at("at") }));
         }
+        let said = t.at("said").clone();
         if let Change::Keep = f(&mut t)? { return Ok(t); }
+        super::left_for_human::stamp_said(&mut t, &said);
         if t.s("stage") != before {
             t.put("at", now());
             super::left_for_human::keep(&mut t, &before);
