@@ -55,6 +55,9 @@ fn the_section_is_read_in_the_shapes_agents_write_it() {
     assert_eq!(items("Notes:\n\n\t## Waiting for the human\n\t- Example only.\n"), None, "nor one indented by a tab");
     assert_eq!(items("## Waiting for the human\n\n    - Example only.\n"), Some(vec![]), "nor are its lines items");
     assert_eq!(items("## Waiting for the human\n- Approve production install.\n\n### Maintenance\n\nConfirm the maintenance window.\n"), Some(two.clone()), "a plain line under a heading inside it, after a blank line");
+    for sp in [" ", "  ", "   "] { assert_eq!(items(&format!("## Waiting for the human\n- Approve production install.\n\n{sp}### Maintenance\n\nConfirm the maintenance window.\n")), Some(two.clone()), "a heading inside it {} spaces in", sp.len()); }
+    assert_eq!(items("## Waiting for the human\n**Approve the staging rollout.**\n"), Some(vec!["**Approve the staging rollout.**".to_string()]), "a decision in bold");
+    assert_eq!(items("## Waiting for the human\n- Approve production install.\n\n**Notes**\nwhatever\n"), Some(vec!["Approve production install.".to_string()]), "a bold paragraph past a blank line ends it");
     assert_eq!(items("## Waiting for the human\n- Approve production install.\n\nExample:\n```\n    ```\n## Waiting for the human\n- Sample approval only\n```\n"), Some(vec!["Approve production install.".to_string()]), "a fence four spaces in closes nothing");
     assert_eq!(items("## Waiting for the human ##\n- Approve the maintenance window\n"), Some(vec!["Approve the maintenance window".to_string()]), "a heading with closing hashes");
     assert_eq!(items("## Waiting for the human\n- None\n\nThat is all.\n"), Some(vec![]), "a paragraph after it is no item");
@@ -279,4 +282,16 @@ fn a_deferred_archive_goes_on_once_its_agent_is_proved_gone_even_with_its_checko
     sw::store::tasks::set(&id, json!({ "kept": ["the worktree has changes"], "closeout": { "phase": "agent_exited", "sentAt": 4, "exitedAt": 6 } })).unwrap();
     sw::actions::archive::archive_deferred(&id).unwrap();
     assert!(task(&id).b("archivedAt"));
+}
+
+#[test]
+fn a_decision_written_in_bold_waits_for_you_and_archiving_every_done_task_leaves_it() {
+    let w = world();
+    let id = w.add("Ship it");
+    std::fs::write(sw::store::files::dir_of(&id).join("closing.md"), "Merged.\n\n## Waiting for the human\n**Approve the staging rollout.**\n").unwrap();
+    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
+    assert_eq!(task(&id).at("leftForHuman"), &json!(["**Approve the staging rollout.**"]));
+    let swept = sw::actions::archive_done::archive_done(None).unwrap();
+    assert!(swept.archived.is_empty() && !task(&id).b("archivedAt"), "{}", swept.said);
+    assert_eq!(group_of(&as_row(&row(&id))), "needs you");
 }

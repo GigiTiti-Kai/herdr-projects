@@ -27,8 +27,6 @@ fn atx(line: &str) -> Option<usize> {
     let n = l.chars().take_while(|c| *c == '#').count();
     ((1..=6).contains(&n) && l[n..].chars().next().is_none_or(|c| c == ' ' || c == '\t')).then_some(n)
 }
-/// A line in bold and nothing else (`**Notes**`, `**Notes:**`): written as a heading.
-fn bold(line: &str) -> bool { let l = line.trim().trim_end_matches([':', '：']); l.len() > 4 && l.starts_with("**") && l.ends_with("**") }
 /// The line without its list mark (`-`, `*`, `+`, `•`, `1.`, `1)`, then a space or a tab; `・`), or None when it has none.
 fn after(r: &str) -> Option<&str> { r.starts_with([' ', '\t']).then(|| r.trim()) }
 fn listed(line: &str) -> Option<&str> {
@@ -65,8 +63,8 @@ pub fn items(note: &str) -> Option<Vec<String>> {
     }).collect();
     // Indented four or more, it is a code block: an example, never the heading.
     let at = lines.iter().rposition(|l| indent(l) < 4 && bare(l).eq_ignore_ascii_case(HEADING))?;
-    // A `#` heading under it of a deeper level (`###` under `##`) is part of it; one of its level or higher ends it, and
-    // so does a line in bold. Under a heading in bold or plain words, any `#` heading ends it.
+    // A `#` heading under it of a deeper level (`###` under `##`, up to three spaces in) is part of it; one of its level or
+    // higher ends it. Under a heading in bold or plain words, any `#` heading ends it.
     let level = atx(lines[at]).unwrap_or(0);
     // `bullet`: the item above is a list item (`- x`), not a plain line.
     let (mut out, mut begun, mut gap, mut kept, mut bullet): (Vec<String>, _, _, _, _) = (vec![], false, false, false, false);
@@ -77,14 +75,16 @@ pub fn items(note: &str) -> Option<Vec<String>> {
         // line, or a paragraph of its own under it, after a blank line too), or straight under a list item's text at the
         // margin (a lazy continuation), bold or ending in a colon all the same. Only a `#` heading at the margin
         // interrupts it. It goes on that item, and the list goes on after it: shown rather than buried.
-        if begun && own.is_none() && (indented || (bullet && !gap && atx(l).is_none())) {
+        if begun && own.is_none() && atx(l).is_none() && (indented || (bullet && !gap)) {
             if kept { if let Some(last) = out.last_mut() { last.push(' '); last.push_str(l.trim()); } }
             gap = false;
             continue;
         }
         // A heading inside it (`### Production rollout`): its items go on under it.
         // What comes under it is read anew, as under the section's own heading (a blank line after it ends nothing).
-        match atx(l) { Some(n) if level > 0 && n > level => { (begun, gap, bullet) = (false, false, false); continue; } Some(_) => break, None if bold(l) => break, None => {} }
+        // A line in bold is words like any other: an item of its own (`**Approve the rollout.**`), or past a blank line
+        // after its items a paragraph that ends it.
+        match atx(l) { Some(n) if level > 0 && n > level => { (begun, gap, bullet) = (false, false, false); continue; } Some(_) => break, None => {} }
         // Indented four or more before any item: a code block, an example.
         if !begun && indent(l) >= 4 { continue; }
         // Past a blank line only more of its list goes on: a paragraph after it is no item of it.
