@@ -36,7 +36,10 @@ pub const EXIT: &str = "/exit";
 /// The session-close skill's own words for its Exit decision.
 pub const SAFE: &str = "safe to Exit";
 pub fn on(t: Option<&Task>) -> bool { setting("workspace.closeout", t) == json!(true) }
-pub fn held(why: impl std::fmt::Display) -> Gate { Gate::Held(format!("closeout 未確認: {why}. Nothing more was typed")) }
+pub fn held(why: impl std::fmt::Display) -> Gate { Gate::Held(format!("{HELD}: {why}. Nothing more was typed")) }
+/// How a held closeout's line starts, kept with the task (`kept`) once it was held.
+pub const HELD: &str = "closeout 未確認";
+pub fn was_held(t: &Task) -> bool { t.arr("kept").iter().any(|k| k.as_str().is_some_and(|k| k.starts_with(HELD))) }
 
 /// The agent a closeout is for, as its owner knows it. `tip`: its branch; `work`: its worktree's own HEAD and what is
 /// changed in it. `terminal`: the terminal its agent was started in ("" when not

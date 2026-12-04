@@ -89,6 +89,7 @@ fn delegate_retry_tell_stop_and_archive_keep_to_the_tasks_it_may_look_after() {
         assert!(refused(&["retry", &mine_id]).contains("Its retries of that task are used"));
         sw::store::tasks::set(&mine_id, json!({ "stage": "approval" })).unwrap();
         assert!(refused(&["archive", &mine_id]).contains("waits for the human's yes"));
+        sw::store::tasks::set(&mine_id, json!({ "stage": "done" })).unwrap(); sw::store::tasks::set(&mine_id, json!({ "leftForHuman": ["Install it"] })).unwrap(); assert!(refused(&["archive", &mine_id]).contains("only the human archives it"));
         sw::store::tasks::set(&mine_id, json!({ "stage": "todo" })).unwrap();
         // left to the human: no more its to stop or archive
         sw::autopilot::record::change(&co, |ap, _| { sw::autopilot::record::with_task(ap, &mine_id, |r| { r.put("left", true); }); true }).unwrap();

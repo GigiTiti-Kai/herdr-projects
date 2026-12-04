@@ -92,6 +92,7 @@ pub fn guard(cmd: &str, pos: &[String], flags: &Obj, agent: Option<(&Obj, &str)>
             if !own { return refused(&format!("{cmd} {}", t.s("id")), "It may stop or archive only the tasks it added."); }
             if left(&t) { return refused(&format!("{cmd} {}", t.s("id")), "That task is left to the human now."); }
             if ["approval", "plan", "pick"].contains(&t.s("stage")) { return refused(&format!("{cmd} {}", t.s("id")), "That task waits for the human's yes."); }
+            if t.b(crate::store::left_for_human::FIELD) { return refused(&format!("{cmd} {}", t.s("id")), "Its closing note leaves something for the human: only the human archives it."); }
             Ok(Some(co))
         }
         "approve" => {

@@ -7,6 +7,11 @@ use sw::board::theme::Theme;
 use sw::json::*;
 use sw::shown::states::standing;
 
+/// A done task whose closing note leaves you something (store/left_for_human.rs).
+mod left_for_human;
+/// The shapes its section is written in.
+mod left_for_human_shapes;
+
 fn base() -> Value { json!({ "id": "proj/1", "title": "Plan v1", "agent": "claude", "app": "claude", "at": sw::clock::now(), "owner": "me" }) }
 fn with(more: Value) -> Obj { let mut b = base(); for (k, v) in more.as_object().unwrap() { b[k] = v.clone(); } obj(b) }
 fn asks(kind: Option<&str>) -> Obj { let mut o = with(json!({ "state": "blocked", "stage": "asks", "msg": "What one job must v1 nail?" })); if let Some(k) = kind { o.put("kind", k); } o }

@@ -7,6 +7,7 @@ use crate::json::*;
 use crate::limits::shown::limits_of;
 use crate::status_kept::{quiet_line, quiet_plain};
 use crate::store::files::RUNNER_STAGES;
+use crate::store::left_for_human::FIELD as LEFT;
 use crate::store::retries::{wait_line, waiting_of};
 
 pub const STATES: [&str; 5] = ["idle", "working", "blocked", "done", "error"];
@@ -67,6 +68,8 @@ pub fn show(t: &Obj, live: &Value, now: i64) -> Show {
         "after" => return if t.b("afterBlocked") { out("blocked", &|s| s.kind = Some("question".into())) } else { out("working", &|_| {}) },
         // your own task: the progress and the minutes left you reported
         "progress" => return out("working", &|s| { s.app = t.t("owner"); s.progress = pct(t.at("watch")); s.eta = t.at("watch").at("eta").is_number().then(|| t.at("watch").i("eta")); }),
+        // Done, with something its closing note leaves for you (store/left_for_human.rs): it waits for you, as done.
+        "done" if t.at(LEFT).is_array() && !t.b("archivedAt") => { let m = format!("Waiting for you: {}", strings(t.at(LEFT)).join("; ")); return out("blocked", &|s| s.msg = m.clone()); }
         "done" => return out("done", &|_| {}),
         "failed" => return if t.at("failure").b("auth") { out("blocked", &|s| s.kind = Some("auth".into())) } else { out("error", &|_| {}) },
         "approval" => return out("blocked", &|s| { s.kind = Some("permission".into()); s.review = !t.b("mergeFailed") && !t.b("syncBlocked"); }),

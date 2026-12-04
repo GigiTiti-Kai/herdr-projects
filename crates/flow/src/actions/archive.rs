@@ -15,17 +15,42 @@ use crate::store::tasks::{find, get, remove, update, update_wait, Change, Task};
 pub fn archive(id: &str) -> Res<Task> {
     let cur = find(id)?;
     if cur.b("archivedAt") { return Ok(cur); }
+    // Its clean-up waited for you (land/cleanup.rs: held_for_you). Its closeout under way: archived once that is through.
+    // Asked again before then: the same answer, nothing closed.
+    if crate::land::cleanup::cleanup_held(cur.s("id")) || (cur.b("archiveAfterTidy") && cur.at("tidy").is_object()) {
+        // When you first asked: asked again, it stays, so that an exit proved in between still counts.
+        update(cur.s("id"), |t| { if !t.b("archiveAfterTidy") { t.put("archiveAfterTidy", crate::clock::now()); } Ok(Change::Write) })?;
+        return Err(Error::busy(format!("{} closes out first: its agent saves its record. It is archived by itself once that is through.", cur.s("id"))));
+    }
+    archive_if(cur.s("id"), &|_| true)
+}
+/// The archive you asked for while its closeout went on (`archiveAfterTidy`), once its clean-up closed its space: by
+/// the housekeeping pass. Decided under the task's lock, never on the pass's older look: a task taken up again since
+/// (which drops the request: store/left_for_human.rs) is left as it is. Through means: cleaned up since you asked, or
+/// its agent proved gone since you asked (its closeout through, `agent_exited` or `pane_closed`) with what the clean-up
+/// kept (a checkout with changes) left to stay. A closeout held instead (not proved) is neither: archiving is yours.
+pub fn archive_deferred(id: &str) -> Res<Task> {
+    archive_if(id, &|t| {
+        let (asked, co) = (t.i("archiveAfterTidy"), t.at("closeout"));
+        let exited = ["agent_exited", "pane_closed"].contains(&co.s("phase")) && co.i("exitedAt") >= asked;
+        t.s("stage") == "done" && asked > 0 && !t.b("tidy") && !crate::land::closeout::was_held(t) && (t.i("cleaned") >= asked || exited)
+    })
+}
+fn archive_if(id: &str, when: &dyn Fn(&Task) -> bool) -> Res<Task> {
+    let mut not_now = false;
     let (mut workspace, mut socket) = (String::new(), String::new());
-    let t = update(cur.s("id"), |t| {
+    let t = update(id, |t| {
         if t.b("archivedAt") { return Ok(Change::Keep); }
+        if !when(t) { not_now = true; return Ok(Change::Keep); }
         if runner_alive(t) && t.at("runner").s("job") == "cleanup" { return Err(Error::busy(format!("{} is busy cleaning up after its merge. Try again in a moment.", t.s("id")))); }
         if SLOT_STAGES.contains(&t.s("stage")) || ["queued", "attempts"].contains(&t.s("stage")) || runner_alive(t) || t.b("autoMerge") || t.b("mergeIntent") {
             crate::fail!("{} is still active. Stop its agent first; an automatic merge must finish first.", t.s("id"));
         }
-        t.put("archivedAt", crate::clock::now());
+        t.put("archivedAt", crate::clock::now()); t.del("archiveAfterTidy");
         if t.at("link").b("workspace") && t.at("link").b("ownsWorkspace") { workspace = t.at("link").t("workspace"); socket = t.at("link").t("socket"); }
         Ok(Change::Write)
     })?;
+    if not_now { return Ok(t); }
     let before = crate::land::cleanup_ends::before_archive(&t); // sorted while its panes are there (cleanup_ends.rs)
     let mut closed = false;
     if !workspace.is_empty() && same_socket(&socket, &current_socket()) {

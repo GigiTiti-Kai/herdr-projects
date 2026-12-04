@@ -56,12 +56,15 @@ fn pass(socket: &str, force: Force) {
         crate::land::park::park_pass(&tasks, socket); // parks under way, looked at again (land/park.rs)
         let quiet: i64 = std::env::var("HERDR_PROJECTS_QUIET_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(600000);
         for t in &tasks {
-            if t.s("stage") != "done" || setting("workspace.cleanup", Some(t)) != json!(true) || !t.b("tidy") || t.b("archivedAt") || !same_socket(t.at("link").s("socket"), socket) || runner_alive(t) || now() - t.at("tidy").i("quietFrom") < quiet { continue; }
+            if t.s("stage") != "done" || setting("workspace.cleanup", Some(t)) != json!(true) || !t.b("tidy") || t.b("archivedAt") || crate::land::cleanup::held_for_you(t) || !same_socket(t.at("link").s("socket"), socket) || runner_alive(t) || now() - t.at("tidy").i("quietFrom") < quiet { continue; }
             // Read again: the list is from the pass's start, and a clean-up started since may still run (it can take
             // longer than the half minute between tries).
             if get(t.s("id")).is_none_or(|c| runner_alive(&c)) { continue; }
             if due(&format!("tidy-{}", key(t.s("id"))), 30000) { spawn_runner("cleanup", t.s("id"), if t.at("tidy").s("deleteBranch") == "merged" { &["--merged"] } else { &[] }); }
         }
+        // Archived by you while its closeout went on: archived now that its clean-up closed its space (land/cleanup.rs).
+        // A closeout held instead (not proved in time) closes nothing by itself: its line says so, and archiving is yours.
+        for t in tasks.iter().filter(|t| t.b("archiveAfterTidy") && !t.b("archivedAt") && !runner_alive(t)) { let _ = crate::actions::archive::archive_deferred(t.s("id")); }
         crate::notify::notify_pass(&list(ListOpts::default()));
         resync(&tasks, socket);
         // A chat that changed the code, and you are done with it: its one review (finish/chat.rs).
