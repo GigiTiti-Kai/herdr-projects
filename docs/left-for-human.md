@@ -56,3 +56,27 @@ Where the board reads it: what the task said last decides.
 - Anything else under the heading is an item. When in doubt the board shows it rather than bury it.
 - The section is read once, when the task reaches done. A task that leaves done (talked to again, sent back) drops what
   was kept, and it is read anew the next time it is done.
+
+## What it sets off, and why
+
+A done task that leaves you something is a task that needs you: what you set up to hear of one hears of it too. These
+are on purpose, the board's own reading of "keep it visible wherever waiting items are shown"; none runs anything you
+did not set up yourself, and each runs once.
+
+- **`board.notify`.** Your bell rings, or your command runs, once, when the task reaches done with something left
+  (`HERDR_PROJECTS_EVENT=needs you`, with its id and title), as for a task that asks. `none`, the default, does
+  neither. Why: a decision buried in a done task is what this page is against, and the notification is how you hear
+  of a waiting task when you are not looking at the board.
+- **Automations on `needs you`.** One you made for that event fires once for it, as for a task that asks (its mark is
+  `needs-you:done:<when>`). It does only what you wrote it to do; an automation on another event is not touched. Why:
+  the same as above; an automation you wrote for "a task needs me" is meant for this one too. Write it for asks alone
+  and it would have to know the stage, which it does not see.
+- **A voice call.** In a call you started, and not while it is told to be quiet, the call reads it out once as it does
+  any task that came to need you: `PRJ-1 needs you: <title>`, its number and title, never the decisions themselves.
+  That line goes to the voice provider of the call, as every such line does. Why: the call reads out what waits for you.
+- **Archiving it.** It runs the clean-up the task skipped at done, the same as every done task gets at once: its space
+  closes, its worktree goes, its branch is deleted as for any merged task (an unmerged one is kept). With
+  `workspace.closeout` on (off by default), the record-only closeout goes first, and nothing closes before that closeout
+  is through (see above). Nothing runs that a done task without decisions would not have run already. Why: the clean-up
+  waited only so that the task's entry stays in herdr's sidebar while it waits for you; your archive says it waits no
+  more.

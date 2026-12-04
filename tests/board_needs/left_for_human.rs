@@ -43,6 +43,9 @@ fn the_section_is_read_in_the_shapes_agents_write_it() {
     assert_eq!(items("## Waiting for the human\n- Approve the production install.\n**Maintenance can wait until Friday.**\n- Confirm the maintenance window.\n"), Some(both("**Maintenance can wait until Friday.**")), "a bold lazy line");
     assert_eq!(items("## Waiting for the human\n- Approve the production install.\nIt needs these steps:\n- Confirm the maintenance window.\n"), Some(both("It needs these steps:")), "a lazy line ending in a colon");
     assert_eq!(items("## Waiting for the human\n- Approve the production install.\n## Also noticed\n- z\n"), Some(vec!["Approve the production install.".to_string()]), "a # heading straight under it still ends it");
+    assert_eq!(items("## Waiting for the human\n- Approve the production install.\n#42 tracks the deployment.\n- Confirm the maintenance window.\n"), Some(both("#42 tracks the deployment.")), "an issue number is no heading");
+    assert_eq!(items("## Waiting for the human\n- Approve the production install.\n####### seven marks\n- Confirm the maintenance window.\n"), Some(both("####### seven marks")), "seven # are no heading");
+    assert_eq!(items("## Waiting for the human\n- Approve the production install.\n#\n- Confirm the maintenance window.\n"), Some(vec!["Approve the production install.".to_string()]), "a bare # is an empty heading");
     assert_eq!(items("## Waiting for the human ##\n- Approve the maintenance window\n"), Some(vec!["Approve the maintenance window".to_string()]), "a heading with closing hashes");
     assert_eq!(items("## Waiting for the human\n- None\n\nThat is all.\n"), Some(vec![]), "a paragraph after it is no item");
     let fenced = "## Waiting for the human\n- Approve the window\n\nA template:\n```markdown\n## Waiting for the human\nnone\n```\n";
@@ -230,4 +233,17 @@ fn a_deferred_archive_is_decided_on_the_task_as_it_is_now_never_on_an_older_look
     sw::store::tasks::set(&id, json!({ "cleaned": 8 })).unwrap();
     sw::actions::archive::archive_deferred(&id).unwrap();
     assert!(task(&id).b("archivedAt"));
+}
+
+#[test]
+fn an_issue_number_under_the_first_decision_hides_none_of_them_in_the_list_or_the_panel() {
+    let w = world();
+    let id = w.add("Ship it");
+    std::fs::write(sw::store::files::dir_of(&id).join("closing.md"), "Merged.\n\n## Waiting for the human\n- Approve production install.\n#42 tracks the deployment.\n- Confirm the maintenance window.\n").unwrap();
+    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
+    assert_eq!(task(&id).at("leftForHuman"), &json!(["Approve production install. #42 tracks the deployment.", "Confirm the maintenance window."]));
+    let r = row(&id);
+    assert!(r.s("note").contains("Confirm the maintenance window."), "the list: {}", r.s("note"));
+    let panel = super::page(&as_row(&r), 200, true);
+    assert!(panel.contains("Confirm the maintenance window."), "the task panel: {panel}");
 }

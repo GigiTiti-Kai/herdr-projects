@@ -13,9 +13,15 @@ fn bare(line: &str) -> &str {
     let l = l.trim_matches(|c| c == '*' || c == '_').trim();
     l.trim_end_matches([':', '：']).trim_end_matches(|c| c == '*' || c == '_').trim()
 }
+/// A `#` heading as Markdown reads one: one to six `#`, then a space or nothing. `#42` is an issue, not a heading.
+fn atx(line: &str) -> bool {
+    let l = line.trim();
+    let n = l.chars().take_while(|c| *c == '#').count();
+    (1..=6).contains(&n) && l[n..].chars().next().is_none_or(|c| c == ' ' || c == '\t')
+}
 fn is_heading(line: &str) -> bool {
     let l = line.trim().trim_end_matches([':', '：']);
-    l.starts_with('#') || (l.len() > 4 && l.starts_with("**") && l.ends_with("**"))
+    atx(line) || (l.len() > 4 && l.starts_with("**") && l.ends_with("**"))
 }
 /// The line without its list mark (`- `, `* `, `+ `, `• `, `1. `, `1) `), or None when it has none.
 fn listed(line: &str) -> Option<&str> {
@@ -58,7 +64,7 @@ pub fn items(note: &str) -> Option<Vec<String>> {
         // line, or a paragraph of its own under it, after a blank line too), or straight under a list item's text at the
         // margin (a lazy continuation), bold or ending in a colon all the same. Only a `#` heading at the margin
         // interrupts it. It goes on that item, and the list goes on after it: shown rather than buried.
-        if begun && own.is_none() && (indented || (bullet && !gap && !l.starts_with('#'))) {
+        if begun && own.is_none() && (indented || (bullet && !gap && !atx(l))) {
             if kept { if let Some(last) = out.last_mut() { last.push(' '); last.push_str(l.trim()); } }
             gap = false;
             continue;
