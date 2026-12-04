@@ -115,3 +115,11 @@ fn round_19_a_rule_inside_a_list_item_is_part_of_that_item() {
     assert_eq!(items("## Waiting for the human\n1. None.\n\n   ***\n"), Some(vec![]));
     assert_eq!(items("## Waiting for the human\nnone\n\n    - - -\n"), Some(vec![]), "four in past a blank line, outside a list: a code block");
 }
+
+#[test]
+fn round_20_a_code_example_that_is_a_list_item_of_its_own_hides_nothing_and_is_no_decision() {
+    let fenced = "## Waiting for the human\n- ```sh\n  herdr-projects approve PRJ-1\n  ```\n- Approve the production install.\n\n## Also noticed\n- x\n";
+    assert_eq!(items(fenced), Some(vec!["Approve the production install.".to_string()]));
+    let tilde = "## Waiting for the human\n1. ~~~\n   ## Waiting for the human\n   - Sample only\n   ~~~\n2. Approve the production install.\n";
+    assert_eq!(items(tilde), Some(vec!["Approve the production install.".to_string()]));
+}

@@ -67,11 +67,12 @@ Where the board reads it: what the task said last decides.
 - What is in a fenced block (```` ``` ```` or `~~~`, three or more) is an example, never the section: a template quoted
   after the real section neither hides it nor adds its own items. As Markdown reads it, only a fence of the same mark,
   at least as long and at most three spaces in, closes one: a shorter fence, the other mark, or a fence indented
-  further inside is part of the example.
+  further inside is part of the example. A list item that is a fenced example (`- ```sh`) is no decision.
 - A note with no such heading leaves nothing: tasks from before the rule are done as they were.
 - Anything else under the heading is an item. When in doubt the board shows it rather than bury it.
 - The section is read once, when the task reaches done. A task that leaves done (talked to again, sent back) drops what
-  was kept, and it is read anew the next time it is done.
+  was kept, and it is read anew the next time it is done. Its last words of the round before decide nothing then: the next round's
+  note does, until that round's turn ends with words of its own.
 
 ## What it sets off, and why
 

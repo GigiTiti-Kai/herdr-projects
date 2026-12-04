@@ -54,15 +54,16 @@ fn is_none(item: &str) -> bool {
 pub fn items(note: &str) -> Option<Vec<String>> {
     // What is in a fenced block is an example, never the section: those lines are left out. As Markdown reads a fence:
     // three or more ` or ~ open it, and only a line of the same mark, at least as long and with nothing after, closes it.
-    let mut open: Option<(char, usize)> = None;
+    // A fence may open a list item's text (`- ```sh`): that item is the example, never a decision. A fence is at most
+    // three spaces further in than where it opened its container's text; further in, it is the example's own text.
+    let mut open: Option<(char, usize, usize)> = None;
     let lines: Vec<&str> = note.lines().filter(|l| {
-        // A fence is at most three spaces in: further in, it is the example's own text.
-        let s = l.trim_start();
-        let c = s.chars().next().filter(|c| (*c == '`' || *c == '~') && indent(l) <= 3);
+        let (s, at) = match listed(l) { Some(r) if open.is_none() => (r, l.find(r).unwrap_or(0)), _ => (l.trim_start(), indent(l)) };
+        let c = s.chars().next().filter(|c| *c == '`' || *c == '~');
         let run = c.map(|c| s.chars().take_while(|x| *x == c).count()).unwrap_or(0);
         match (open, c) {
-            (None, Some(c)) if run >= 3 => { open = Some((c, run)); false }
-            (Some((o, n)), Some(c)) if c == o && run >= n && s[run..].trim().is_empty() => { open = None; false }
+            (None, Some(c)) if run >= 3 && (at <= 3 || listed(l).is_some()) => { open = Some((c, run, at)); false }
+            (Some((o, n, base)), Some(c)) if c == o && run >= n && at < base + 4 && s[run..].trim().is_empty() => { open = None; false }
             _ => open.is_none(),
         }
     }).collect();
@@ -151,6 +152,11 @@ pub fn keep(t: &mut Obj, was: &str) {
     if t.s("stage") == "done" && was != "done" {
         let left = of(t);
         if left.is_empty() { t.del(FIELD); } else { t.put(FIELD, left); }
-    } else if t.s("stage") != "done" { t.del(FIELD); t.del("archiveAfterTidy"); }
+    } else if t.s("stage") != "done" {
+        t.del(FIELD); t.del("archiveAfterTidy");
+        // Its last words were that round's: the next round's note decides, whatever the files' times say, until the
+        // next turn's end stamps its own last words.
+        if was == "done" { t.del(SAID_AT); }
+    }
 }
 
