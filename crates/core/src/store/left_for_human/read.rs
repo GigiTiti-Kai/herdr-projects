@@ -1,14 +1,14 @@
 //! Reading a closing note's "Waiting for the human" section as Markdown reads it (CommonMark, by pulldown-cmark): its
-//! list items and the lines of its paragraphs are the decisions; code, rules and HTML are none; a heading of its level
-//! or higher ends it, a deeper one is part of it.
+//! list items and the lines of its paragraphs are the decisions; code, rules, HTML and quotes (`> …`, an old note
+//! quoted) are none; a heading of its level or higher ends it, a deeper one is part of it.
 use pulldown_cmark::{Event, Parser, Tag};
 
 /// A block of the note, in the order it starts: a heading outside any list item (its level, its words), a paragraph
 /// outside any list item (its lines), or a list item (its own words, a part for each of its paragraphs and headings,
 /// without those of the lists nested in it).
 enum Block { Heading(usize, String), Para(Vec<String>), Item(Vec<String>) }
-/// What an open element does with the words in it: they go to a block, they are dropped (code, HTML), or they go on to
-/// the element around it.
+/// What an open element does with the words in it: they go to a block, they are dropped (code, HTML, a quote: nothing
+/// in it is a block of the note's own either), or they go on to the element around it.
 #[derive(Clone, Copy)]
 enum Gets { Block(usize), Mute, Pass }
 
@@ -19,7 +19,10 @@ fn blocks(note: &str) -> Vec<Block> {
     for ev in Parser::new(note) {
         match ev {
             Event::Start(tag) => {
+                let muted = open.iter().any(|g| matches!(g, Gets::Mute));
                 let g = match tag {
+                    _ if muted => Gets::Mute,
+                    Tag::BlockQuote(_) => Gets::Mute,
                     Tag::Item => { out.push(Block::Item(vec![String::new()])); Gets::Block(out.len() - 1) }
                     Tag::CodeBlock(_) | Tag::HtmlBlock => Gets::Mute,
                     Tag::Heading { level, .. } if !in_item(&open, &out) => { out.push(Block::Heading(level as usize, String::new())); Gets::Block(out.len() - 1) }

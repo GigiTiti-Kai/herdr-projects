@@ -131,3 +131,11 @@ fn round_21_a_code_example_in_a_list_tab_indented_or_left_open_hides_nothing() {
     assert_eq!(items("## Waiting for the human\n- ```\n  example\n- Approve the production install.\n"), approve, "left open: the next item ends it");
     assert_eq!(items("## Waiting for the human\n1. Run this first:\n\n\t\tcode\n2. Approve the production install.\n").map(|v| v.last().cloned()), Some(Some("Approve the production install.".to_string())), "an indented code block by tabs");
 }
+
+#[test]
+fn round_22_a_quoted_note_is_never_the_section() {
+    let quoted_none = "## Waiting for the human\n- Approve the production install.\n\n## Also noticed\nThe old note said:\n\n> ## Waiting for the human\n> none\n";
+    assert_eq!(items(quoted_none), Some(vec!["Approve the production install.".to_string()]));
+    assert_eq!(items("Done.\n\n> ## Waiting for the human\n> - Approve the old rollout.\n"), None, "a quoted section alone is none");
+    assert_eq!(items("## Waiting for the human\n- Approve the install.\n\n> - A quoted decision\n").map(|v| v.len()), Some(1), "a quote inside it adds nothing");
+}

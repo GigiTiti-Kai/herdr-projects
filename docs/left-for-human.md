@@ -51,8 +51,9 @@ Where the board reads it: what the task said last decides.
   without those of a list nested in it, which are items of their own. Each line of a paragraph in the section is one
   decision too, in bold or not: shown rather than buried. So end the section with a heading (`## Also noticed`)
   before anything that is no decision.
-- Code (fenced or indented, in a list item too), horizontal rules and HTML are never decisions. A list item that is
-  only a code example is none.
+- Code (fenced or indented, in a list item too), horizontal rules, HTML and quotes (`> …`) are never decisions. A
+  list item that is only a code example is none. A quoted note (an old closing note quoted under `## Also noticed`) is
+  never the section either: its heading, its items and its `none` count for nothing.
 - A line that ends in a colon on its own (`The following need your OK:`) leads in to what follows: never an item.
 - `none`, `None.`, `**None**`, `n/a`, `nothing`, `なし`, `特になし` at the start of an item or line: nothing is left (what it
   explains after it changes nothing), and a section with no lines at all leaves nothing. `None, but …` is an item.
