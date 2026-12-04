@@ -27,10 +27,10 @@ fn atx(line: &str) -> Option<usize> {
     let n = l.chars().take_while(|c| *c == '#').count();
     ((1..=6).contains(&n) && l[n..].chars().next().is_none_or(|c| c == ' ' || c == '\t')).then_some(n)
 }
-/// A horizontal rule (`---`, `***`, `___`, `- - -`): a separator, never words.
+/// The marks of a horizontal rule (`---`, `***`, `___`, `- - -`), wherever it is: a separator, never words.
 fn rule(line: &str) -> bool {
     let marks: Vec<char> = line.chars().filter(|c| !c.is_whitespace()).collect();
-    indent(line) <= 3 && marks.len() >= 3 && ['-', '*', '_'].contains(&marks[0]) && marks.iter().all(|c| *c == marks[0])
+    marks.len() >= 3 && ['-', '*', '_'].contains(&marks[0]) && marks.iter().all(|c| *c == marks[0])
 }
 /// The line without its list mark (`-`, `*`, `+`, `•`, `1.`, `1)`, then a space or a tab; `・`), or None when it has none.
 fn after(r: &str) -> Option<&str> { r.starts_with([' ', '\t']).then(|| r.trim()) }
@@ -79,20 +79,26 @@ pub fn items(note: &str) -> Option<Vec<String>> {
     let more = |out: &mut Vec<String>, kept: bool, l: &str| if kept { if let Some(last) = out.last_mut() { last.push(' '); last.push_str(l.trim()); } };
     for l in &lines[at + 1..] {
         if l.trim().is_empty() { gap = begun; continue; }
-        // A horizontal rule separates, as a blank line does; it is no item.
-        if rule(l) { if begun && level == 0 { break; } (gap, bullet) = (begun, false); cols.clear(); continue; }
         let (own, ind, head) = (listed(l), indent(l), atx(l));
+        let inside = begun && cols.first().is_some_and(|c| ind >= *c);
+        // Four or more in outside any list item, before its items or past a blank line: a code block, an example.
+        if !inside && ind >= 4 && (gap || !begun) { continue; }
+        // A horizontal rule is no item. Inside a list item still open (`  ***`, `    - - -` under `1. None.`) it is
+        // part of that item; at the margin it separates, as a blank line does.
+        if rule(l) && (inside || ind <= 3) {
+            if inside { continue; }
+            if begun && level == 0 { break; }
+            (gap, bullet) = (begun, false); cols.clear(); continue;
+        }
         // In as far as the text of a list item still open or further (the outermost one's, under a nested list too), it
         // is inside that item, as Markdown reads a list: a heading there (`  ## Context`) too. It goes on the item above,
         // and the list goes on after it.
-        if begun && own.is_none() && cols.first().is_some_and(|c| ind >= *c) { more(&mut out, kept, l); gap = false; continue; }
+        if inside && own.is_none() { more(&mut out, kept, l); gap = false; continue; }
         // Less indented, or straight under a list item's text at the margin (a lazy continuation, bold or ending in a
         // colon all the same): it belongs to the item above it too. Only a `#` heading interrupts it.
         if begun && own.is_none() && head.is_none() && (ind > 0 || (bullet && !gap)) { more(&mut out, kept, l); gap = false; continue; }
         // A heading inside it (`### Production rollout`): what comes under it is read anew, as under its own heading.
         match head { Some(n) if level > 0 && n > level => { (begun, gap, bullet) = (false, false, false); cols.clear(); continue; } Some(_) => break, None => {} }
-        // Indented four or more before any item: a code block, an example.
-        if !begun && ind >= 4 { continue; }
         if gap && own.is_none() && level == 0 { break; }
         // A line such as "Also noticed:" only leads in to what follows it; never an item.
         if own.is_none() && l.trim().ends_with([':', '：']) { if begun && level == 0 { break; } continue; }

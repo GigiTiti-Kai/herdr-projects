@@ -103,3 +103,15 @@ fn round_18_a_nested_checklist_before_a_heading_in_the_item_and_a_rule_after_non
     }
     assert_eq!(items("## Waiting for the human\n- OK to deploy\n\n---\n\n- OK to restart\n").map(|v| v.len()), Some(2), "a rule between two decisions hides neither");
 }
+
+#[test]
+fn round_19_a_rule_inside_a_list_item_is_part_of_that_item() {
+    // F24: a rule as far in as the outer item's text, between its nested checklist and its heading.
+    let rule = "## Waiting for the human\n- Approve the production install.\n  - [ ] Check the backup first\n\n  ***\n\n  ## Context\n\n  The window is short.\n\n- Confirm the database maintenance window.\n\n## Also noticed\n- x\n";
+    let got = items(rule).unwrap();
+    assert!(got.iter().any(|i| i == "Confirm the database maintenance window."), "{got:?}");
+    // F25: a rule four spaces in, inside an ordered None item: still none.
+    assert_eq!(items("## Waiting for the human\n1. None.\n\n    - - -\n\n## Also noticed\n- x\n"), Some(vec![]));
+    assert_eq!(items("## Waiting for the human\n1. None.\n\n   ***\n"), Some(vec![]));
+    assert_eq!(items("## Waiting for the human\nnone\n\n    - - -\n"), Some(vec![]), "four in past a blank line, outside a list: a code block");
+}

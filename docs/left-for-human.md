@@ -56,13 +56,14 @@ Where the board reads it: what the task said last decides.
   ending in a colon): it goes on that item, and the list goes on after it. Only a `#` heading at the margin interrupts a
   lazy continuation. A blank line between two items of its list ends nothing. Under a nested list (`  - [ ] …`), a
   line as far in as the outer item's text is still inside that outer item.
-- A horizontal rule (`---`, `***`, `___`) separates, as a blank line does: it is never an item.
+- A horizontal rule (`---`, `***`, `___`, `- - -`) is never an item. At the margin it separates, as a blank line
+  does; inside a list item (as far in as its text, `    - - -` under `1. None.`) it is part of that item.
 - `none`, `None.`, `**None**`, `n/a`, `nothing`, `なし`, `特になし`, alone on their line, or no lines at all: nothing is left, the
   task is done as ever. `None, but …` is an item.
 - A list mark may be followed by a space or a tab (`2.<tab>Confirm …`). A line in bold is words like any other: a
   decision written in bold (`**Approve the staging rollout.**`) is one.
-- Lines indented four spaces or more (or a tab) outside a list are a code block: an example, neither the heading nor
-  its items.
+- Lines indented four spaces or more (or a tab) outside a list item, before its items or past a blank line, are a
+  code block: an example, neither the heading nor its items.
 - What is in a fenced block (```` ``` ```` or `~~~`, three or more) is an example, never the section: a template quoted
   after the real section neither hides it nor adds its own items. As Markdown reads it, only a fence of the same mark,
   at least as long and at most three spaces in, closes one: a shorter fence, the other mark, or a fence indented
