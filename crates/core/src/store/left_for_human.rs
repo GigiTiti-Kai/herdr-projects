@@ -53,8 +53,9 @@ pub fn items(note: &str) -> Option<Vec<String>> {
     // three or more ` or ~ open it, and only a line of the same mark, at least as long and with nothing after, closes it.
     let mut open: Option<(char, usize)> = None;
     let lines: Vec<&str> = note.lines().filter(|l| {
+        // A fence is at most three spaces in: further in, it is the example's own text.
         let s = l.trim_start();
-        let c = s.chars().next().filter(|c| *c == '`' || *c == '~');
+        let c = s.chars().next().filter(|c| (*c == '`' || *c == '~') && indent(l) <= 3);
         let run = c.map(|c| s.chars().take_while(|x| *x == c).count()).unwrap_or(0);
         match (open, c) {
             (None, Some(c)) if run >= 3 => { open = Some((c, run)); false }
@@ -82,7 +83,8 @@ pub fn items(note: &str) -> Option<Vec<String>> {
             continue;
         }
         // A heading inside it (`### Production rollout`): its items go on under it.
-        match atx(l) { Some(n) if level > 0 && n > level => { (gap, bullet) = (false, false); continue; } Some(_) => break, None if bold(l) => break, None => {} }
+        // What comes under it is read anew, as under the section's own heading (a blank line after it ends nothing).
+        match atx(l) { Some(n) if level > 0 && n > level => { (begun, gap, bullet) = (false, false, false); continue; } Some(_) => break, None if bold(l) => break, None => {} }
         // Indented four or more before any item: a code block, an example.
         if !begun && indent(l) >= 4 { continue; }
         // Past a blank line only more of its list goes on: a paragraph after it is no item of it.

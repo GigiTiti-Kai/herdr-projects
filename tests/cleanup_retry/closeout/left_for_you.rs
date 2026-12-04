@@ -33,7 +33,10 @@ fn archived_while_its_closeout_waits_it_closes_nothing_until_that_is_through() {
     assert_eq!(closeouts(&w, &t), 1);
     assert_eq!(c.at("closeout").s("phase"), "checkpointing");
     assert!(!c.b("archivedAt") && open(&w, &c) && Path::new(c.s("worktree")).exists(), "{c:?}");
+    let asked = task(&id).i("archiveAfterTidy");
+    sw::clock::advance(100);
     assert_eq!(sw::actions::archive::archive(&id).unwrap_err().msg, e, "asked again while it waits: the same");
+    assert_eq!(task(&id).i("archiveAfterTidy"), asked, "when you first asked stays");
     assert!(open(&w, &task(&id)));
     // the save, the exit, its process gone: the space closes, and then it is archived
     let sent = c.at("closeout").i("sentAt");

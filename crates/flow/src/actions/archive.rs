@@ -18,7 +18,8 @@ pub fn archive(id: &str) -> Res<Task> {
     // Its clean-up waited for you (land/cleanup.rs: held_for_you). Its closeout under way: archived once that is through.
     // Asked again before then: the same answer, nothing closed.
     if crate::land::cleanup::cleanup_held(cur.s("id")) || (cur.b("archiveAfterTidy") && cur.at("tidy").is_object()) {
-        update(cur.s("id"), |t| { t.put("archiveAfterTidy", crate::clock::now()); Ok(Change::Write) })?;
+        // When you first asked: asked again, it stays, so that an exit proved in between still counts.
+        update(cur.s("id"), |t| { if !t.b("archiveAfterTidy") { t.put("archiveAfterTidy", crate::clock::now()); } Ok(Change::Write) })?;
         return Err(Error::busy(format!("{} closes out first: its agent saves its record. It is archived by itself once that is through.", cur.s("id"))));
     }
     archive_if(cur.s("id"), &|_| true)
@@ -32,7 +33,7 @@ pub fn archive_deferred(id: &str) -> Res<Task> {
     archive_if(id, &|t| {
         let (asked, co) = (t.i("archiveAfterTidy"), t.at("closeout"));
         let exited = ["agent_exited", "pane_closed"].contains(&co.s("phase")) && co.i("exitedAt") >= asked;
-        t.s("stage") == "done" && asked > 0 && !t.b("tidy") && (t.i("cleaned") >= asked || exited)
+        t.s("stage") == "done" && asked > 0 && !t.b("tidy") && !crate::land::closeout::was_held(t) && (t.i("cleaned") >= asked || exited)
     })
 }
 fn archive_if(id: &str, when: &dyn Fn(&Task) -> bool) -> Res<Task> {

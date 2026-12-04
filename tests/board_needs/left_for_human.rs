@@ -54,6 +54,8 @@ fn the_section_is_read_in_the_shapes_agents_write_it() {
     assert_eq!(items("Notes:\n\n    ## Waiting for the human\n    - Example only.\n"), None, "an indented code block is no heading");
     assert_eq!(items("Notes:\n\n\t## Waiting for the human\n\t- Example only.\n"), None, "nor one indented by a tab");
     assert_eq!(items("## Waiting for the human\n\n    - Example only.\n"), Some(vec![]), "nor are its lines items");
+    assert_eq!(items("## Waiting for the human\n- Approve production install.\n\n### Maintenance\n\nConfirm the maintenance window.\n"), Some(two.clone()), "a plain line under a heading inside it, after a blank line");
+    assert_eq!(items("## Waiting for the human\n- Approve production install.\n\nExample:\n```\n    ```\n## Waiting for the human\n- Sample approval only\n```\n"), Some(vec!["Approve production install.".to_string()]), "a fence four spaces in closes nothing");
     assert_eq!(items("## Waiting for the human ##\n- Approve the maintenance window\n"), Some(vec!["Approve the maintenance window".to_string()]), "a heading with closing hashes");
     assert_eq!(items("## Waiting for the human\n- None\n\nThat is all.\n"), Some(vec![]), "a paragraph after it is no item");
     let fenced = "## Waiting for the human\n- Approve the window\n\nA template:\n```markdown\n## Waiting for the human\nnone\n```\n";
@@ -261,6 +263,10 @@ fn a_deferred_archive_goes_on_once_its_agent_is_proved_gone_even_with_its_checko
     let w = world();
     let id = w.add("Ship it");
     sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
+    // its agent proved gone, and then the closeout held (words may sit unsent at its shell): nothing by itself
+    sw::store::tasks::set(&id, json!({ "archiveAfterTidy": 5, "kept": ["closeout 未確認: its agent left, and its shell may hold words typed and not sent; archive the task to close its space"], "closeout": { "phase": "agent_exited", "sentAt": 4, "exitedAt": 6 } })).unwrap();
+    sw::actions::archive::archive_deferred(&id).unwrap();
+    assert!(!task(&id).b("archivedAt"));
     // the closeout held (not proved): nothing by itself
     sw::store::tasks::set(&id, json!({ "archiveAfterTidy": 5, "kept": ["closeout 未確認: no Agent Memory queue"], "closeout": { "phase": "checkpointing", "sentAt": 4 } })).unwrap();
     sw::actions::archive::archive_deferred(&id).unwrap();

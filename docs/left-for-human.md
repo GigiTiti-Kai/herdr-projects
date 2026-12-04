@@ -13,7 +13,8 @@ section and keeps its lines on the task (`leftForHuman` in its `task.json`). Whi
   `workspace.closeout` on, that clean-up first has its agent save its record: archiving then answers that it closes out
   first, closes nothing while the closeout waits for the agent, and the task is archived by itself once the closeout is
   through and its space closed (or, where the clean-up keeps its checkout for changes in it, once its agent is proved
-  gone since you asked: the checkout stays, as archiving always leaves it). A closeout not proved in time is held, as any (its line says why), and closes nothing by
+  gone since you first asked, and the closeout not held after that: the checkout stays, as archiving always leaves
+  it). A closeout not proved in time is held, as any (its line says why), and closes nothing by
   itself: archiving it then is yours, and closes its space. Taken up again before then, the archive you asked for goes with
   that round: what a later round leaves you waits for you anew;
 - its row waits for you, in the board's **needs you** section (the web board shows the same list), with the `!` mark
@@ -42,8 +43,8 @@ Where the board reads it: what the task said last decides.
 
 - The heading may be written as `## Waiting for the human`, `## Waiting for the human ##`, `**Waiting for the human**`
   or `Waiting for the human:`. The
-  section ends at the next `#` heading of its level or higher (a deeper one, `###` under `##`, is part of it and its
-  items go on under it), at a line in bold, or at a paragraph past a blank line after its items (`Also noticed:`, `**Notes**`):
+  section ends at the next `#` heading of its level or higher (a deeper one, `###` under `##`, is part of it: what
+  is under it is read as under the section's own heading), at a line in bold, or at a paragraph past a blank line after its items (`Also noticed:`, `**Notes**`):
   a blank line between two items of its list ends nothing. An indented line under an item (a wrapped line, or a
   paragraph of its own after a blank line), and any line at the margin straight under a list item's text, bold or ending
   in a colon (Markdown's lazy continuation), belong to that item and are shown with it: only a `#` heading interrupts
@@ -56,7 +57,8 @@ Where the board reads it: what the task said last decides.
   its items.
 - What is in a fenced block (```` ``` ```` or `~~~`, three or more) is an example, never the section: a template quoted
   after the real section neither hides it nor adds its own items. As Markdown reads it, only a fence of the same mark,
-  at least as long, closes one: a shorter fence or the other mark inside is part of the example.
+  at least as long and at most three spaces in, closes one: a shorter fence, the other mark, or a fence indented
+  further inside is part of the example.
 - A note with no such heading leaves nothing: tasks from before the rule are done as they were.
 - Anything else under the heading is an item. When in doubt the board shows it rather than bury it.
 - The section is read once, when the task reaches done. A task that leaves done (talked to again, sent back) drops what
