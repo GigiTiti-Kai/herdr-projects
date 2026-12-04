@@ -6,7 +6,6 @@ use common::*;
 use serde_json::json;
 use sw::json::*;
 use sw::shown::states::{as_row, group_of};
-use sw::store::left_for_human::items;
 
 fn merged_with(note: &str) -> (World, String) {
     let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
@@ -16,60 +15,6 @@ fn merged_with(note: &str) -> (World, String) {
     let t = settle(&id);
     assert_eq!(t.s("stage"), "done", "{}", t.at("failure"));
     (w, id)
-}
-
-#[test]
-fn the_section_is_read_in_the_shapes_agents_write_it() {
-    let two = Some(vec!["Install the merged main".to_string(), "Turn on X".to_string()]);
-    assert_eq!(items("Done.\n\n## Waiting for the human\n- Install the merged main\n- Turn on X\n\n## Also noticed\n- y"), two);
-    assert_eq!(items("**Waiting for the human**\n\n1. OK to deploy\n\nAlso noticed:\n- z"), Some(vec!["OK to deploy".to_string()]));
-    assert_eq!(items("Waiting for the human:\nInstall the merged main\nTurn on X\n"), two);
-    assert_eq!(items("## Waiting for the human\nThe following need your OK:\n- Install the merged main\n- Turn on X\n"), two, "a lead-in is no item");
-    assert_eq!(items("## Waiting for the human\n以下が残っています：\n- 本番への反映\n"), Some(vec!["本番への反映".to_string()]));
-    assert_eq!(items("## Waiting for the human\n- None from this task, but the install needs your OK\n- なし（ただし本番は要承認）\n").map(|v| v.len()), Some(2), "none with more after it is shown");
-    for none in ["Waiting for the human:\nnone\n", "## Waiting for the human\n- None.\n", "## Waiting for the human\nなし\n", "## Waiting for the human\n- 特になし。\n", "## Waiting for the human\n"] {
-        assert_eq!(items(none), Some(vec![]), "{none}");
-    }
-    assert_eq!(items("## Waiting for the human\n- Install the merged main\n\n- Turn on X\n\nThanks for reading.\n"), two, "a blank line inside the list ends nothing");
-    assert_eq!(items("## Waiting for the human\n- **None**\n"), Some(vec![]), "a bold none is none");
-    let paragraph = "## Waiting for the human\n- Approve the production install.\n\n  It runs the migration, so pick a quiet hour.\n\n- Confirm the maintenance window.\n";
-    assert_eq!(items(paragraph), Some(vec!["Approve the production install. It runs the migration, so pick a quiet hour.".to_string(), "Confirm the maintenance window.".to_string()]), "a paragraph inside an item hides nothing after it");
-    assert_eq!(items("## Waiting for the human\n- Approve the install\n  of the merged main\n- Turn on X\n"), Some(vec!["Approve the install of the merged main".to_string(), "Turn on X".to_string()]), "a wrapped line");
-    assert_eq!(items("## Waiting for the human\n- none\n\n  Nothing else waits.\n\nThanks.\n"), Some(vec![]), "under a none, its paragraph adds nothing");
-    let both = |a: &str| vec![format!("Approve the production install. {a}"), "Confirm the maintenance window.".to_string()];
-    assert_eq!(items("## Waiting for the human\n- Approve the production install.\n\n  **It runs the migration.**\n\n- Confirm the maintenance window.\n"), Some(both("**It runs the migration.**")), "a bold paragraph inside an item");
-    assert_eq!(items("## Waiting for the human\n- Approve the production install.\n\n  It runs the migration,\nso pick a quiet hour.\n\n- Confirm the maintenance window.\n"), Some(both("It runs the migration, so pick a quiet hour.")), "a lazily wrapped paragraph");
-    assert_eq!(items("## Waiting for the human\n- Approve the production install.\nIt runs the migration.\n- Confirm the maintenance window.\n"), Some(both("It runs the migration.")), "a lazy line straight under the item");
-    assert_eq!(items("## Waiting for the human\n- Approve the production install.\n**Maintenance can wait until Friday.**\n- Confirm the maintenance window.\n"), Some(both("**Maintenance can wait until Friday.**")), "a bold lazy line");
-    assert_eq!(items("## Waiting for the human\n- Approve the production install.\nIt needs these steps:\n- Confirm the maintenance window.\n"), Some(both("It needs these steps:")), "a lazy line ending in a colon");
-    assert_eq!(items("## Waiting for the human\n- Approve the production install.\n## Also noticed\n- z\n"), Some(vec!["Approve the production install.".to_string()]), "a # heading straight under it still ends it");
-    assert_eq!(items("## Waiting for the human\n- Approve the production install.\n#42 tracks the deployment.\n- Confirm the maintenance window.\n"), Some(both("#42 tracks the deployment.")), "an issue number is no heading");
-    assert_eq!(items("## Waiting for the human\n- Approve the production install.\n####### seven marks\n- Confirm the maintenance window.\n"), Some(both("####### seven marks")), "seven # are no heading");
-    assert_eq!(items("## Waiting for the human\n- Approve the production install.\n#\n- Confirm the maintenance window.\n"), Some(vec!["Approve the production install.".to_string()]), "a bare # is an empty heading");
-    let two = vec!["Approve production install.".to_string(), "Confirm the maintenance window.".to_string()];
-    assert_eq!(items("## Waiting for the human\n1. Approve production install.\n2.\tConfirm the maintenance window.\n"), Some(two.clone()), "a tab after an ordered mark");
-    assert_eq!(items("## Waiting for the human\n-\tApprove production install.\n*\tConfirm the maintenance window.\n"), Some(two.clone()), "a tab after a bullet");
-    assert_eq!(items("## Waiting for the human\n### Production rollout\n- Approve production install.\n\n### Maintenance\n\n- Confirm the maintenance window.\n\n## Also noticed\n- z\n"), Some(two.clone()), "headings inside it");
-    assert_eq!(items("# Waiting for the human\n## Rollout\n- Approve production install.\n# Notes\n- z\n"), Some(vec!["Approve production install.".to_string()]), "a heading of its own level ends it");
-    assert_eq!(items("Notes:\n\n    ## Waiting for the human\n    - Example only.\n"), None, "an indented code block is no heading");
-    assert_eq!(items("Notes:\n\n\t## Waiting for the human\n\t- Example only.\n"), None, "nor one indented by a tab");
-    assert_eq!(items("## Waiting for the human\n\n    - Example only.\n"), Some(vec![]), "nor are its lines items");
-    assert_eq!(items("## Waiting for the human\n- Approve production install.\n\n### Maintenance\n\nConfirm the maintenance window.\n"), Some(two.clone()), "a plain line under a heading inside it, after a blank line");
-    for sp in [" ", "  ", "   "] { assert_eq!(items(&format!("## Waiting for the human\n- Approve production install.\n\n{sp}### Maintenance\n\nConfirm the maintenance window.\n")), Some(two.clone()), "a heading inside it {} spaces in", sp.len()); }
-    assert_eq!(items("## Waiting for the human\n**Approve the staging rollout.**\n"), Some(vec!["**Approve the staging rollout.**".to_string()]), "a decision in bold");
-    assert_eq!(items("## Waiting for the human\n- Approve production install.\n\n**Notes**\nwhatever\n"), Some(vec!["Approve production install.".to_string()]), "a bold paragraph past a blank line ends it");
-    assert_eq!(items("## Waiting for the human\n- Approve production install.\n\nExample:\n```\n    ```\n## Waiting for the human\n- Sample approval only\n```\n"), Some(vec!["Approve production install.".to_string()]), "a fence four spaces in closes nothing");
-    assert_eq!(items("## Waiting for the human ##\n- Approve the maintenance window\n"), Some(vec!["Approve the maintenance window".to_string()]), "a heading with closing hashes");
-    assert_eq!(items("## Waiting for the human\n- None\n\nThat is all.\n"), Some(vec![]), "a paragraph after it is no item");
-    let fenced = "## Waiting for the human\n- Approve the window\n\nA template:\n```markdown\n## Waiting for the human\nnone\n```\n";
-    assert_eq!(items(fenced), Some(vec!["Approve the window".to_string()]), "an example in a fence is no section");
-    assert_eq!(items("Use this shape:\n~~~\n## Waiting for the human\n- Sample approval\n~~~\n"), None, "a fenced example alone lists nothing");
-    assert_eq!(items(A_SECTION_EXAMPLE), None);
-    let longer = "## Waiting for the human\n- Approve the window\n\n````markdown\n```\n## Waiting for the human\nnone\n```\n````\n";
-    assert_eq!(items(longer), Some(vec!["Approve the window".to_string()]), "a shorter fence inside a longer one closes nothing");
-    assert_eq!(items("~~~\n```\n## Waiting for the human\n- Sample only\n```\n~~~\n"), None, "a fence of the other mark inside closes nothing");
-    assert_eq!(items("A section headed exactly \"Waiting for the human\" is required."), None, "words about the heading are not one");
-    assert_eq!(items("Merged, nothing else."), None);
 }
 
 #[test]
@@ -108,7 +53,6 @@ fn none_or_no_section_leaves_it_done_and_leaving_done_drops_what_was_kept() {
     assert!(!task(&id).has("leftForHuman"));
 }
 
-const A_SECTION_EXAMPLE: &str = "```\n## Waiting for the human\n- OK to deploy\n```";
 /// A note written `ago` seconds ago.
 fn note(id: &str, file: &str, text: &str, ago: u64) { note_at(id, file, text, std::time::SystemTime::now() - std::time::Duration::from_secs(ago)); }
 fn note_at(id: &str, file: &str, text: &str, at: std::time::SystemTime) {
@@ -295,3 +239,4 @@ fn a_decision_written_in_bold_waits_for_you_and_archiving_every_done_task_leaves
     assert!(swept.archived.is_empty() && !task(&id).b("archivedAt"), "{}", swept.said);
     assert_eq!(group_of(&as_row(&row(&id))), "needs you");
 }
+

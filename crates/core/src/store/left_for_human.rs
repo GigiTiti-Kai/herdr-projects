@@ -63,36 +63,32 @@ pub fn items(note: &str) -> Option<Vec<String>> {
     }).collect();
     // Indented four or more, it is a code block: an example, never the heading.
     let at = lines.iter().rposition(|l| indent(l) < 4 && bare(l).eq_ignore_ascii_case(HEADING))?;
-    // A `#` heading under it of a deeper level (`###` under `##`, up to three spaces in) is part of it; one of its level or
-    // higher ends it. Under a heading in bold or plain words, any `#` heading ends it.
+    // Under a `#` heading the section ends only at the next `#` heading of its level or higher: a deeper one (`###` under
+    // `##`) is part of it, and every paragraph in it is an item, past a blank line too (shown rather than buried). Under
+    // a heading in bold or plain words, any `#` heading ends it, and so does a paragraph past a blank line after its items.
     let level = atx(lines[at]).unwrap_or(0);
-    // `bullet`: the item above is a list item (`- x`), not a plain line.
-    let (mut out, mut begun, mut gap, mut kept, mut bullet): (Vec<String>, _, _, _, _) = (vec![], false, false, false, false);
+    // `bullet`: the item above is a list item (`- x`), not a plain line; `col`: where its text begins.
+    let (mut out, mut begun, mut gap, mut kept, mut bullet, mut col): (Vec<String>, _, _, _, _, _) = (vec![], false, false, false, false, 0);
+    let more = |out: &mut Vec<String>, kept: bool, l: &str| if kept { if let Some(last) = out.last_mut() { last.push(' '); last.push_str(l.trim()); } };
     for l in &lines[at + 1..] {
         if l.trim().is_empty() { gap = begun; continue; }
-        let (own, indented) = (listed(l), indent(l) > 0);
-        // A line that is no item of its own belongs to the item above it, as Markdown reads a list: indented (a wrapped
-        // line, or a paragraph of its own under it, after a blank line too), or straight under a list item's text at the
-        // margin (a lazy continuation), bold or ending in a colon all the same. Only a `#` heading at the margin
-        // interrupts it. It goes on that item, and the list goes on after it: shown rather than buried.
-        if begun && own.is_none() && atx(l).is_none() && (indented || (bullet && !gap)) {
-            if kept { if let Some(last) = out.last_mut() { last.push(' '); last.push_str(l.trim()); } }
-            gap = false;
-            continue;
-        }
-        // A heading inside it (`### Production rollout`): its items go on under it.
-        // What comes under it is read anew, as under the section's own heading (a blank line after it ends nothing).
-        // A line in bold is words like any other: an item of its own (`**Approve the rollout.**`), or past a blank line
-        // after its items a paragraph that ends it.
-        match atx(l) { Some(n) if level > 0 && n > level => { (begun, gap, bullet) = (false, false, false); continue; } Some(_) => break, None => {} }
+        let (own, ind, head) = (listed(l), indent(l), atx(l));
+        // In as far as the list item's text or further, it is inside that item, as Markdown reads a list: a heading
+        // there (`  ## Context`) too. It goes on that item, and the list goes on after it.
+        if begun && bullet && own.is_none() && ind >= col { more(&mut out, kept, l); gap = false; continue; }
+        // Less indented, or straight under a list item's text at the margin (a lazy continuation, bold or ending in a
+        // colon all the same): it belongs to the item above it too. Only a `#` heading interrupts it.
+        if begun && own.is_none() && head.is_none() && (ind > 0 || (bullet && !gap)) { more(&mut out, kept, l); gap = false; continue; }
+        // A heading inside it (`### Production rollout`): what comes under it is read anew, as under its own heading.
+        match head { Some(n) if level > 0 && n > level => { (begun, gap, bullet) = (false, false, false); continue; } Some(_) => break, None => {} }
         // Indented four or more before any item: a code block, an example.
-        if !begun && indent(l) >= 4 { continue; }
-        // Past a blank line only more of its list goes on: a paragraph after it is no item of it.
-        if gap && listed(l).is_none() { break; }
-        // A line such as "Also noticed:" after its items ends it; before them it only leads in to them.
-        if listed(l).is_none() && l.trim().ends_with([':', '：']) { if begun { break; } continue; }
+        if !begun && ind >= 4 { continue; }
+        if gap && own.is_none() && level == 0 { break; }
+        // A line such as "Also noticed:" only leads in to what follows it; never an item.
+        if own.is_none() && l.trim().ends_with([':', '：']) { if begun && level == 0 { break; } continue; }
         (begun, gap, bullet) = (true, false, own.is_some());
         let item = own.unwrap_or(l.trim());
+        col = if own.is_some() { l.find(item).unwrap_or(0) } else { 0 };
         kept = !item.is_empty() && !is_none(item);
         if kept { out.push(item.to_string()); }
     }

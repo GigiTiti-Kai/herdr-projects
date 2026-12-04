@@ -42,15 +42,19 @@ Where the board reads it: what the task said last decides.
   copied at that end never outdates them. Last words without the heading change nothing.
 
 - The heading may be written as `## Waiting for the human`, `## Waiting for the human ##`, `**Waiting for the human**`
-  or `Waiting for the human:`. The
-  section ends at the next `#` heading of its level or higher (a deeper one, `###` under `##`, is part of it: what
-  is under it is read as under the section's own heading; up to three spaces in, as Markdown allows), or at a
-  paragraph past a blank line after its items (`Also noticed:`, `**Notes**`):
-  a blank line between two items of its list ends nothing. An indented line under an item (a wrapped line, or a
-  paragraph of its own after a blank line), and any line at the margin straight under a list item's text, bold or ending
-  in a colon (Markdown's lazy continuation), belong to that item and are shown with it: only a `#` heading interrupts
-  that. So leave a blank line, or use a `#` heading, before what follows the section. A line such as `Also noticed:`
-  before its items only leads in to them.
+  or `Waiting for the human:`.
+- Under a `#` heading, the section ends only at the next `#` heading of its level or higher, up to three spaces in. A
+  deeper one (`###` under `##`) is part of it: what is under it is read as under the section's own heading. Every
+  paragraph in the section is an item, past a blank line too, bold or not: shown rather than buried. So end the section
+  with a `#` heading (`## Also noticed`) before anything that is no decision.
+- Under a heading in bold or plain words, any `#` heading ends it, and so does a paragraph past a blank line after its
+  items (`Also noticed:`, `**Notes**`).
+- A line that ends in a colon on its own (`Also noticed:`, `The following need your OK:`) is never an item: it leads in
+  to what follows it.
+- Inside a list item is what is as far in as its text (`  ## Context` under `- Approve …`, a paragraph after a blank
+  line), as Markdown reads a list, and so is a line at the margin straight under its text (a lazy continuation, bold or
+  ending in a colon): it goes on that item, and the list goes on after it. Only a `#` heading at the margin interrupts a
+  lazy continuation. A blank line between two items of its list ends nothing.
 - `none`, `None.`, `**None**`, `n/a`, `nothing`, `なし`, `特になし`, alone on their line, or no lines at all: nothing is left, the
   task is done as ever. `None, but …` is an item.
 - A list mark may be followed by a space or a tab (`2.<tab>Confirm …`). A line in bold is words like any other: a
