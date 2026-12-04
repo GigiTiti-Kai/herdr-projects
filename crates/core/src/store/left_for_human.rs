@@ -13,22 +13,30 @@ fn bare(line: &str) -> &str {
     let l = l.trim_matches(|c| c == '*' || c == '_').trim();
     l.trim_end_matches([':', '：']).trim_end_matches(|c| c == '*' || c == '_').trim()
 }
-/// A `#` heading as Markdown reads one: one to six `#`, then a space or nothing. `#42` is an issue, not a heading.
-fn atx(line: &str) -> bool {
+/// How far a line is indented, as Markdown counts it: a tab to the next multiple of four.
+fn indent(line: &str) -> usize {
+    let mut n = 0;
+    for c in line.chars() { match c { ' ' => n += 1, '\t' => n += 4 - n % 4, _ => break } }
+    n
+}
+/// The level of a `#` heading as Markdown reads one: at most three spaces in, one to six `#`, then a space or
+/// nothing. `#42` is an issue, not a heading.
+fn atx(line: &str) -> Option<usize> {
+    if indent(line) > 3 { return None; }
     let l = line.trim();
     let n = l.chars().take_while(|c| *c == '#').count();
-    (1..=6).contains(&n) && l[n..].chars().next().is_none_or(|c| c == ' ' || c == '\t')
+    ((1..=6).contains(&n) && l[n..].chars().next().is_none_or(|c| c == ' ' || c == '\t')).then_some(n)
 }
-fn is_heading(line: &str) -> bool {
-    let l = line.trim().trim_end_matches([':', '：']);
-    atx(line) || (l.len() > 4 && l.starts_with("**") && l.ends_with("**"))
-}
-/// The line without its list mark (`- `, `* `, `+ `, `• `, `1. `, `1) `), or None when it has none.
+/// A line in bold and nothing else (`**Notes**`, `**Notes:**`): written as a heading.
+fn bold(line: &str) -> bool { let l = line.trim().trim_end_matches([':', '：']); l.len() > 4 && l.starts_with("**") && l.ends_with("**") }
+/// The line without its list mark (`-`, `*`, `+`, `•`, `1.`, `1)`, then a space or a tab; `・`), or None when it has none.
+fn after(r: &str) -> Option<&str> { r.starts_with([' ', '\t']).then(|| r.trim()) }
 fn listed(line: &str) -> Option<&str> {
     let l = line.trim();
-    for m in ["- ", "* ", "+ ", "• ", "・"] { if let Some(r) = l.strip_prefix(m) { return Some(r.trim()); } }
+    if let Some(r) = l.strip_prefix(['-', '*', '+', '•']) { return after(r); }
+    if let Some(r) = l.strip_prefix('・') { return Some(r.trim()); }
     let digits = l.chars().take_while(|c| c.is_ascii_digit()).count();
-    if digits > 0 { if let Some(r) = l[digits..].strip_prefix(". ").or_else(|| l[digits..].strip_prefix(") ")) { return Some(r.trim()); } }
+    if (1..=9).contains(&digits) { if let Some(r) = l[digits..].strip_prefix(['.', ')']) { return after(r); } }
     None
 }
 /// "none" and its kin, bold or not, with nothing after them but punctuation: "None, but …" is an item, shown rather
@@ -54,22 +62,29 @@ pub fn items(note: &str) -> Option<Vec<String>> {
             _ => open.is_none(),
         }
     }).collect();
-    let at = lines.iter().rposition(|l| bare(l).eq_ignore_ascii_case(HEADING))?;
+    // Indented four or more, it is a code block: an example, never the heading.
+    let at = lines.iter().rposition(|l| indent(l) < 4 && bare(l).eq_ignore_ascii_case(HEADING))?;
+    // A `#` heading under it of a deeper level (`###` under `##`) is part of it; one of its level or higher ends it, and
+    // so does a line in bold. Under a heading in bold or plain words, any `#` heading ends it.
+    let level = atx(lines[at]).unwrap_or(0);
     // `bullet`: the item above is a list item (`- x`), not a plain line.
     let (mut out, mut begun, mut gap, mut kept, mut bullet): (Vec<String>, _, _, _, _) = (vec![], false, false, false, false);
     for l in &lines[at + 1..] {
         if l.trim().is_empty() { gap = begun; continue; }
-        let (own, indented) = (listed(l), l.starts_with([' ', '\t']));
+        let (own, indented) = (listed(l), indent(l) > 0);
         // A line that is no item of its own belongs to the item above it, as Markdown reads a list: indented (a wrapped
         // line, or a paragraph of its own under it, after a blank line too), or straight under a list item's text at the
         // margin (a lazy continuation), bold or ending in a colon all the same. Only a `#` heading at the margin
         // interrupts it. It goes on that item, and the list goes on after it: shown rather than buried.
-        if begun && own.is_none() && (indented || (bullet && !gap && !atx(l))) {
+        if begun && own.is_none() && (indented || (bullet && !gap && atx(l).is_none())) {
             if kept { if let Some(last) = out.last_mut() { last.push(' '); last.push_str(l.trim()); } }
             gap = false;
             continue;
         }
-        if is_heading(l) { break; }
+        // A heading inside it (`### Production rollout`): its items go on under it.
+        match atx(l) { Some(n) if level > 0 && n > level => { (gap, bullet) = (false, false); continue; } Some(_) => break, None if bold(l) => break, None => {} }
+        // Indented four or more before any item: a code block, an example.
+        if !begun && indent(l) >= 4 { continue; }
         // Past a blank line only more of its list goes on: a paragraph after it is no item of it.
         if gap && listed(l).is_none() { break; }
         // A line such as "Also noticed:" after its items ends it; before them it only leads in to them.

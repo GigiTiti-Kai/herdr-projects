@@ -46,6 +46,14 @@ fn the_section_is_read_in_the_shapes_agents_write_it() {
     assert_eq!(items("## Waiting for the human\n- Approve the production install.\n#42 tracks the deployment.\n- Confirm the maintenance window.\n"), Some(both("#42 tracks the deployment.")), "an issue number is no heading");
     assert_eq!(items("## Waiting for the human\n- Approve the production install.\n####### seven marks\n- Confirm the maintenance window.\n"), Some(both("####### seven marks")), "seven # are no heading");
     assert_eq!(items("## Waiting for the human\n- Approve the production install.\n#\n- Confirm the maintenance window.\n"), Some(vec!["Approve the production install.".to_string()]), "a bare # is an empty heading");
+    let two = vec!["Approve production install.".to_string(), "Confirm the maintenance window.".to_string()];
+    assert_eq!(items("## Waiting for the human\n1. Approve production install.\n2.\tConfirm the maintenance window.\n"), Some(two.clone()), "a tab after an ordered mark");
+    assert_eq!(items("## Waiting for the human\n-\tApprove production install.\n*\tConfirm the maintenance window.\n"), Some(two.clone()), "a tab after a bullet");
+    assert_eq!(items("## Waiting for the human\n### Production rollout\n- Approve production install.\n\n### Maintenance\n\n- Confirm the maintenance window.\n\n## Also noticed\n- z\n"), Some(two.clone()), "headings inside it");
+    assert_eq!(items("# Waiting for the human\n## Rollout\n- Approve production install.\n# Notes\n- z\n"), Some(vec!["Approve production install.".to_string()]), "a heading of its own level ends it");
+    assert_eq!(items("Notes:\n\n    ## Waiting for the human\n    - Example only.\n"), None, "an indented code block is no heading");
+    assert_eq!(items("Notes:\n\n\t## Waiting for the human\n\t- Example only.\n"), None, "nor one indented by a tab");
+    assert_eq!(items("## Waiting for the human\n\n    - Example only.\n"), Some(vec![]), "nor are its lines items");
     assert_eq!(items("## Waiting for the human ##\n- Approve the maintenance window\n"), Some(vec!["Approve the maintenance window".to_string()]), "a heading with closing hashes");
     assert_eq!(items("## Waiting for the human\n- None\n\nThat is all.\n"), Some(vec![]), "a paragraph after it is no item");
     let fenced = "## Waiting for the human\n- Approve the window\n\nA template:\n```markdown\n## Waiting for the human\nnone\n```\n";
@@ -246,4 +254,23 @@ fn an_issue_number_under_the_first_decision_hides_none_of_them_in_the_list_or_th
     assert!(r.s("note").contains("Confirm the maintenance window."), "the list: {}", r.s("note"));
     let panel = super::page(&as_row(&r), 200, true);
     assert!(panel.contains("Confirm the maintenance window."), "the task panel: {panel}");
+}
+
+#[test]
+fn a_deferred_archive_goes_on_once_its_agent_is_proved_gone_even_with_its_checkout_kept() {
+    let w = world();
+    let id = w.add("Ship it");
+    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
+    // the closeout held (not proved): nothing by itself
+    sw::store::tasks::set(&id, json!({ "archiveAfterTidy": 5, "kept": ["closeout 未確認: no Agent Memory queue"], "closeout": { "phase": "checkpointing", "sentAt": 4 } })).unwrap();
+    sw::actions::archive::archive_deferred(&id).unwrap();
+    assert!(!task(&id).b("archivedAt"));
+    // an agent gone in an earlier round proves nothing for this one
+    sw::store::tasks::set(&id, json!({ "closeout": { "phase": "agent_exited", "sentAt": 1, "exitedAt": 2 } })).unwrap();
+    sw::actions::archive::archive_deferred(&id).unwrap();
+    assert!(!task(&id).b("archivedAt"));
+    // its agent proved gone since you asked, its checkout kept for its changes: archived, the checkout stays
+    sw::store::tasks::set(&id, json!({ "kept": ["the worktree has changes"], "closeout": { "phase": "agent_exited", "sentAt": 4, "exitedAt": 6 } })).unwrap();
+    sw::actions::archive::archive_deferred(&id).unwrap();
+    assert!(task(&id).b("archivedAt"));
 }

@@ -25,10 +25,15 @@ pub fn archive(id: &str) -> Res<Task> {
 }
 /// The archive you asked for while its closeout went on (`archiveAfterTidy`), once its clean-up closed its space: by
 /// the housekeeping pass. Decided under the task's lock, never on the pass's older look: a task taken up again since
-/// (which drops the request: store/left_for_human.rs) is left as it is, and so is one cleaned up only before you asked
-/// (a closeout held since closed nothing: `cleaned` is of an earlier round).
+/// (which drops the request: store/left_for_human.rs) is left as it is. Through means: cleaned up since you asked, or
+/// its agent proved gone since you asked (its closeout through, `agent_exited` or `pane_closed`) with what the clean-up
+/// kept (a checkout with changes) left to stay. A closeout held instead (not proved) is neither: archiving is yours.
 pub fn archive_deferred(id: &str) -> Res<Task> {
-    archive_if(id, &|t| t.s("stage") == "done" && t.i("archiveAfterTidy") > 0 && t.i("cleaned") >= t.i("archiveAfterTidy") && !t.b("tidy"))
+    archive_if(id, &|t| {
+        let (asked, co) = (t.i("archiveAfterTidy"), t.at("closeout"));
+        let exited = ["agent_exited", "pane_closed"].contains(&co.s("phase")) && co.i("exitedAt") >= asked;
+        t.s("stage") == "done" && asked > 0 && !t.b("tidy") && (t.i("cleaned") >= asked || exited)
+    })
 }
 fn archive_if(id: &str, when: &dyn Fn(&Task) -> bool) -> Res<Task> {
     let mut not_now = false;
