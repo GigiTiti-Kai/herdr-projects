@@ -95,86 +95,6 @@ fn the_coordinators_entry_in_herdrs_sidebar_names_the_done_tasks_that_wait_for_y
 }
 
 #[test]
-fn what_it_said_last_decides_and_an_older_note_brings_nothing_back() {
-    let w = world();
-    let id = w.add("Ship it");
-    note(&id, "closing.md", "## Waiting for the human\n- OK to install\n", 120);
-    note(&id, "closing-note.md", "## Waiting for the human\n- OK to install\n", 120);
-    // a round: taken up again, its last words of this round (if any) said, done again
-    let round = |said: Option<&str>| {
-        sw::store::tasks::patch(&id, |t| t.put("stage", "working")).unwrap();
-        if let Some(s) = said { sw::store::tasks::set(&id, json!({ "said": s })).unwrap(); }
-        sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
-        task(&id)
-    };
-    let done = || round(None);
-    assert_eq!(done().at("leftForHuman"), &json!(["OK to install"]));
-    // a newer copy of its note with no section at all: nothing is left, the older note brings nothing back
-    note(&id, "closing.md", "Fixed what the review asked.\n", 60);
-    assert!(!done().has("leftForHuman"));
-    // its last words, newer than every note, list none: the older note's approval stays cleared
-    note(&id, "closing.md", "## Waiting for the human\n- OK to install\n", 30);
-    assert!(!round(Some("Done.\n\n## Waiting for the human\nnone\n")).has("leftForHuman"), "the newest words cleared it");
-    // last words without the section say nothing either way: the note decides
-    assert_eq!(round(Some("Done.")).at("leftForHuman"), &json!(["OK to install"]));
-    // taken up again with no new words: those of the round before (none) decide nothing, the note does
-    assert_eq!(round(Some("Done.\n\n## Waiting for the human\nnone\n")).at("leftForHuman"), &json!(null));
-    assert_eq!(done().at("leftForHuman"), &json!(["OK to install"]));
-    assert_eq!(row(&id).s("state"), "blocked");
-}
-
-#[test]
-fn last_words_kept_before_the_turn_ended_still_outdate_the_note_copied_at_its_end() {
-    // The keeper kept the last words while the agent worked; at the turn's end the finish line copies the older note
-    // (with an approval) to closing.md, then says the words are this turn's.
-    let w = world();
-    let id = w.add("Ship it");
-    sw::store::tasks::set(&id, json!({ "said": "Done.\n\n## Waiting for the human\nnone\n" })).unwrap();
-    note(&id, "closing.md", "## Waiting for the human\n- OK to install into production\n", 0);
-    sw::store::tasks::patch(&id, |t| sw::store::left_for_human::said_now(t)).unwrap();
-    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
-    assert!(!task(&id).has("leftForHuman"), "{:?}", task(&id).at("leftForHuman"));
-}
-
-#[test]
-fn through_the_whole_finish_line_the_last_message_clears_what_the_note_lists() {
-    let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
-    w.script(json!({ "worker": [{ "files": { "f.txt": "v1\n" }, "commit": "v1", "note": "## Waiting for the human\n- OK to install\n", "said": "Done.\n\n## Waiting for the human\nnone\n" }] }));
-    let id = to_approval(&w, "Ship it");
-    sw::actions::finish_line::approve(&id, None, false).unwrap();
-    let t = settle(&id);
-    assert_eq!(t.s("stage"), "done");
-    assert!(!t.has("leftForHuman"), "{:?} said {:?}", t.at("leftForHuman"), t.s("said"));
-}
-
-#[test]
-fn within_one_millisecond_the_newer_note_still_decides() {
-    let w = world();
-    let id = w.add("Ship it");
-    let ms = std::time::UNIX_EPOCH + std::time::Duration::from_millis(1_700_000_000_000);
-    let us = |n: u64| ms + std::time::Duration::from_micros(n);
-    note_at(&id, "closing-note.md", "## Waiting for the human\nnone\n", us(100));
-    note_at(&id, "closing.md", "## Waiting for the human\n- OK to install\n", us(900));
-    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
-    assert_eq!(task(&id).at("leftForHuman"), &json!(["OK to install"]), "the newer one, 0.8 ms later");
-    note_at(&id, "closing-note.md", "## Waiting for the human\nnone\n", us(950));
-    sw::store::tasks::patch(&id, |t| t.put("stage", "working")).unwrap();
-    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
-    assert!(!task(&id).has("leftForHuman"), "now the none is the newer one");
-}
-
-#[test]
-fn notes_a_hundred_nanoseconds_apart_are_still_told_apart() {
-    let w = world();
-    let id = w.add("Ship it");
-    let at = |ns: u64| std::time::UNIX_EPOCH + std::time::Duration::from_nanos(ns);
-    note_at(&id, "closing-note.md", "## Waiting for the human\n- Stale one\n- Stale two\n", at(1_700_000_000_000_000_000));
-    note_at(&id, "closing.md", "## Waiting for the human\n- OK to install\n", at(1_700_000_000_000_000_100));
-    sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
-    assert_eq!(task(&id).at("leftForHuman"), &json!(["OK to install"]));
-}
-
-#[test]
 fn a_deferred_archive_is_decided_on_the_task_as_it_is_now_never_on_an_older_look() {
     let w = world();
     let id = w.add("Ship it");
@@ -250,16 +170,54 @@ fn a_decision_written_in_bold_waits_for_you_and_archiving_every_done_task_leaves
 
 
 #[test]
-fn round_20_taken_up_again_its_last_words_of_the_round_before_decide_nothing() {
+fn round_24_closing_md_decides_and_nothing_else_overrides_it() {
+    let w = world();
+    let done = |id: &str| { sw::store::tasks::patch(id, |t| t.put("stage", "done")).unwrap(); task(id) };
+    // PRJ-2: a newer closing-note.md with no section hides nothing closing.md lists
+    let a = w.add("A");
+    note(&a, "closing.md", "## Waiting for the human\n- Approve the production deploy.\n", 60);
+    note(&a, "closing-note.md", "Fixed the review.\n", 0);
+    assert_eq!(done(&a).at("leftForHuman"), &json!(["Approve the production deploy."]));
+    // PRJ-3: a final message saying none hides nothing closing.md lists
+    let b = w.add("B");
+    note(&b, "closing.md", "## Waiting for the human\n- Approve the production deploy.\n", 60);
+    sw::store::tasks::set(&b, json!({ "said": "Done.\n\n## Waiting for the human\nnone\n" })).unwrap();
+    assert_eq!(done(&b).at("leftForHuman"), &json!(["Approve the production deploy."]));
+    // PRJ-4: closing.md with no section leaves nothing, whatever a final message lists
+    let c = w.add("C");
+    note(&c, "closing.md", "Merged.\n", 60);
+    sw::store::tasks::set(&c, json!({ "said": "## Waiting for the human\n- Approve something.\n" })).unwrap();
+    assert!(!done(&c).has("leftForHuman"));
+    // no closing.md: the note its agent wrote; no note at all: its last words
+    let d = w.add("D");
+    note(&d, "closing-note.md", "## Waiting for the human\n- From the note.\n", 0);
+    assert_eq!(done(&d).at("leftForHuman"), &json!(["From the note."]));
+    let e = w.add("E");
+    sw::store::tasks::set(&e, json!({ "said": "## Waiting for the human\n- From its last words.\n" })).unwrap();
+    assert_eq!(done(&e).at("leftForHuman"), &json!(["From its last words."]));
+}
+
+#[test]
+fn through_the_whole_finish_line_closing_md_decides_whatever_the_last_message_says() {
+    let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
+    w.script(json!({ "worker": [{ "files": { "f.txt": "v1\n" }, "commit": "v1", "note": "## Waiting for the human\n- OK to install\n", "said": "Done.\n\n## Waiting for the human\nnone\n" }] }));
+    let id = to_approval(&w, "Ship it");
+    sw::actions::finish_line::approve(&id, None, false).unwrap();
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "done");
+    assert_eq!(t.at("leftForHuman"), &json!(["OK to install"]), "said {:?}", t.s("said"));
+}
+
+#[test]
+fn taken_up_again_the_new_rounds_closing_md_decides() {
     let w = world();
     let id = w.add("Ship it");
+    note(&id, "closing.md", "## Waiting for the human\nnone\n", 60);
     sw::store::tasks::set(&id, json!({ "said": "Done.\n\n## Waiting for the human\nnone\n" })).unwrap();
     sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
     assert!(!task(&id).has("leftForHuman"));
     sw::store::tasks::patch(&id, |t| t.put("stage", "working")).unwrap();
-    // the new round's note, its file's time 100 ns before the old words were stamped
-    let said_at = task(&id).at("saidAtNs").as_u64().unwrap_or(0).max(1_700_000_000_000_000_000);
-    note_at(&id, "closing.md", "## Waiting for the human\n- OK to install v2\n", std::time::UNIX_EPOCH + std::time::Duration::from_nanos(said_at - 100));
+    note(&id, "closing.md", "## Waiting for the human\n- OK to install v2\n", 0);
     sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
     assert_eq!(task(&id).at("leftForHuman"), &json!(["OK to install v2"]));
 }

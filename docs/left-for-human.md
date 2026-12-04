@@ -30,16 +30,13 @@ section and keeps its lines on the task (`leftForHuman` in its `task.json`). Whi
 **Archive it once you have seen to what it leaves you.** That is how you say so: its row then goes, as any archived
 task's does. What was kept stays on the task: restoring it (or undoing the archive) brings the row back to needs you.
 
-Where the board reads it: what the task said last decides.
+Where the board reads it: its closing note, `closing.md` in the task's folder, decides.
 
-- Its newest note decides, by the file's time (to the nanosecond; at the very same time, the one that lists more):
-  `closing.md` in the task's folder (the copy of its last closing note the finish line kept) or `closing-note.md` (the
-  note its agent wrote). With the heading, its items; without it, nothing. An older note neither hides nor brings back
-  anything.
-- Its last words (the agent's last message, `said` in its `task.json`, with the time they came in, `saidAtNs`) decide
-  instead when they have the heading and came in after that note (or at the same nanosecond). The end of a turn
-  counts as when they came in, also when the board kept the same words while the agent was still at work: the note
-  copied at that end never outdates them. Last words without the heading change nothing.
+- `closing.md` is the copy of the task's closing note the finish line keeps, written anew at the end of each turn that
+  left a fresh note. Whenever it is there it alone decides, with or without the heading: neither a note its agent
+  wrote since (`closing-note.md`) nor its last message overrides it, to hide a decision or to add one.
+- With no `closing.md` (a task marked done before any turn of it ended), the note its agent wrote decides; with
+  neither, its last message.
 
 - The section is read as Markdown reads it (CommonMark, by the `pulldown-cmark` library), never line by line: what a
   Markdown viewer shows as a list item, a paragraph, a heading or code is that here too.
@@ -60,8 +57,7 @@ Where the board reads it: what the task said last decides.
 - A note with no such heading leaves nothing: tasks from before the rule are done as they were.
 - Anything else under the heading is an item. When in doubt the board shows it rather than bury it.
 - The section is read once, when the task reaches done. A task that leaves done (talked to again, sent back) drops what
-  was kept, and it is read anew the next time it is done. Its last words of the round before decide nothing then: the next round's
-  note does, until that round's turn ends with words of its own.
+  was kept, and it is read anew the next time it is done.
 
 ## What it sets off, and why
 
