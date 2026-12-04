@@ -41,33 +41,21 @@ Where the board reads it: what the task said last decides.
   counts as when they came in, also when the board kept the same words while the agent was still at work: the note
   copied at that end never outdates them. Last words without the heading change nothing.
 
-- The heading may be written as `## Waiting for the human`, `## Waiting for the human ##`, `**Waiting for the human**`
-  or `Waiting for the human:`.
-- Under a `#` heading, the section ends only at the next `#` heading of its level or higher, up to three spaces in. A
-  deeper one (`###` under `##`) is part of it: what is under it is read as under the section's own heading. Every
-  paragraph in the section is an item, past a blank line too, bold or not: shown rather than buried. So end the section
-  with a `#` heading (`## Also noticed`) before anything that is no decision.
-- Under a heading in bold or plain words, any `#` heading ends it, and so does a paragraph past a blank line after its
-  items (`Also noticed:`, `**Notes**`).
-- A line that ends in a colon on its own (`Also noticed:`, `The following need your OK:`) is never an item: it leads in
-  to what follows it.
-- Inside a list item is what is as far in as its text (`  ## Context` under `- Approve …`, a paragraph after a blank
-  line), as Markdown reads a list, and so is a line at the margin straight under its text (a lazy continuation, bold or
-  ending in a colon): it goes on that item, and the list goes on after it. Only a `#` heading at the margin interrupts a
-  lazy continuation. A blank line between two items of its list ends nothing. Under a nested list (`  - [ ] …`), a
-  line as far in as the outer item's text is still inside that outer item.
-- A horizontal rule (`---`, `***`, `___`, `- - -`) is never an item. At the margin it separates, as a blank line
-  does; inside a list item (as far in as its text, `    - - -` under `1. None.`) it is part of that item.
-- `none`, `None.`, `**None**`, `n/a`, `nothing`, `なし`, `特になし`, alone on their line, or no lines at all: nothing is left, the
-  task is done as ever. `None, but …` is an item.
-- A list mark may be followed by a space or a tab (`2.<tab>Confirm …`). A line in bold is words like any other: a
-  decision written in bold (`**Approve the staging rollout.**`) is one.
-- Lines indented four spaces or more (or a tab) outside a list item, before its items or past a blank line, are a
-  code block: an example, neither the heading nor its items.
-- What is in a fenced block (```` ``` ```` or `~~~`, three or more) is an example, never the section: a template quoted
-  after the real section neither hides it nor adds its own items. As Markdown reads it, only a fence of the same mark,
-  at least as long and at most three spaces in, closes one: a shorter fence, the other mark, or a fence indented
-  further inside is part of the example. A list item that is a fenced example (`- ```sh`) is no decision.
+- The section is read as Markdown reads it (CommonMark, by the `pulldown-cmark` library), never line by line: what a
+  Markdown viewer shows as a list item, a paragraph, a heading or code is that here too.
+- The heading may be written as `## Waiting for the human` (any level, `## … ##` too, or underlined with `---`), or as
+  a line of its own in bold or plain words (`**Waiting for the human**`, `Waiting for the human:`).
+- Under a `#` heading the section ends at the next heading of its level or higher; a deeper one (`###` under `##`) is
+  part of it. Under a heading in bold or plain words, it ends at any heading, or at a paragraph after its items.
+- Each list item is one decision, its own words joined (its paragraphs, a heading inside it, lines that continue it),
+  without those of a list nested in it, which are items of their own. Each line of a paragraph in the section is one
+  decision too, in bold or not: shown rather than buried. So end the section with a heading (`## Also noticed`)
+  before anything that is no decision.
+- Code (fenced or indented, in a list item too), horizontal rules and HTML are never decisions. A list item that is
+  only a code example is none.
+- A line that ends in a colon on its own (`The following need your OK:`) leads in to what follows: never an item.
+- `none`, `None.`, `**None**`, `n/a`, `nothing`, `なし`, `特になし` at the start of an item or line: nothing is left (what it
+  explains after it changes nothing), and a section with no lines at all leaves nothing. `None, but …` is an item.
 - A note with no such heading leaves nothing: tasks from before the rule are done as they were.
 - Anything else under the heading is an item. When in doubt the board shows it rather than bury it.
 - The section is read once, when the task reaches done. A task that leaves done (talked to again, sent back) drops what

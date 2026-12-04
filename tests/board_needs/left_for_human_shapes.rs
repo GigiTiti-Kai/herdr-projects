@@ -30,10 +30,10 @@ fn the_section_is_read_in_the_shapes_agents_write_it() {
     assert_eq!(items("## Waiting for the human\n- Approve the install\n  of the merged main\n- Turn on X\n"), Some(vec!["Approve the install of the merged main".to_string(), "Turn on X".to_string()]), "a wrapped line");
     assert_eq!(items("## Waiting for the human\n- none\n\n  Nothing else waits.\n\n## Notes\nThanks.\n"), Some(vec![]), "under a none, its paragraph adds nothing");
     let both = |a: &str| vec![format!("Approve the production install. {a}"), "Confirm the maintenance window.".to_string()];
-    assert_eq!(items("## Waiting for the human\n- Approve the production install.\n\n  **It runs the migration.**\n\n- Confirm the maintenance window.\n"), Some(both("**It runs the migration.**")), "a bold paragraph inside an item");
+    assert_eq!(items("## Waiting for the human\n- Approve the production install.\n\n  **It runs the migration.**\n\n- Confirm the maintenance window.\n"), Some(both("It runs the migration.")), "a bold paragraph inside an item");
     assert_eq!(items("## Waiting for the human\n- Approve the production install.\n\n  It runs the migration,\nso pick a quiet hour.\n\n- Confirm the maintenance window.\n"), Some(both("It runs the migration, so pick a quiet hour.")), "a lazily wrapped paragraph");
     assert_eq!(items("## Waiting for the human\n- Approve the production install.\nIt runs the migration.\n- Confirm the maintenance window.\n"), Some(both("It runs the migration.")), "a lazy line straight under the item");
-    assert_eq!(items("## Waiting for the human\n- Approve the production install.\n**Maintenance can wait until Friday.**\n- Confirm the maintenance window.\n"), Some(both("**Maintenance can wait until Friday.**")), "a bold lazy line");
+    assert_eq!(items("## Waiting for the human\n- Approve the production install.\n**Maintenance can wait until Friday.**\n- Confirm the maintenance window.\n"), Some(both("Maintenance can wait until Friday.")), "a bold lazy line");
     assert_eq!(items("## Waiting for the human\n- Approve the production install.\nIt needs these steps:\n- Confirm the maintenance window.\n"), Some(both("It needs these steps:")), "a lazy line ending in a colon");
     assert_eq!(items("## Waiting for the human\n- Approve the production install.\n## Also noticed\n- z\n"), Some(vec!["Approve the production install.".to_string()]), "a # heading straight under it still ends it");
     assert_eq!(items("## Waiting for the human\n- Approve the production install.\n#42 tracks the deployment.\n- Confirm the maintenance window.\n"), Some(both("#42 tracks the deployment.")), "an issue number is no heading");
@@ -53,9 +53,9 @@ fn the_section_is_read_in_the_shapes_agents_write_it() {
     assert_eq!(items("## Waiting for the human\n- Approve production install.\n\n ### Maintenance\n\nConfirm the maintenance window.\n"), Some(two.clone()), "a heading inside it one space in");
     for sp in ["  ", "   "] {
         let got = items(&format!("## Waiting for the human\n- Approve production install.\n\n{sp}### Maintenance\n\nConfirm the maintenance window.\n")).unwrap();
-        assert_eq!(got, vec!["Approve production install. ### Maintenance".to_string(), two[1].clone()], "{} spaces in", sp.len());
+        assert_eq!(got, vec!["Approve production install. Maintenance".to_string(), two[1].clone()], "{} spaces in", sp.len());
     }
-    assert_eq!(items("## Waiting for the human\n**Approve the staging rollout.**\n"), Some(vec!["**Approve the staging rollout.**".to_string()]), "a decision in bold");
+    assert_eq!(items("## Waiting for the human\n**Approve the staging rollout.**\n"), Some(vec!["Approve the staging rollout.".to_string()]), "a decision in bold");
     assert_eq!(items("**Waiting for the human**\n- Approve production install.\n\n**Notes**\nwhatever\n"), Some(vec!["Approve production install.".to_string()]), "under a bold heading, a bold paragraph past a blank line ends it");
     assert_eq!(items("## Waiting for the human\n- Approve production install.\n\nExample:\n```\n    ```\n## Waiting for the human\n- Sample approval only\n```\n"), Some(vec!["Approve production install.".to_string()]), "a fence four spaces in closes nothing");
     assert_eq!(items("## Waiting for the human ##\n- Approve the maintenance window\n"), Some(vec!["Approve the maintenance window".to_string()]), "a heading with closing hashes");
@@ -75,7 +75,7 @@ fn the_section_is_read_in_the_shapes_agents_write_it() {
 fn round_17_a_second_bold_decision_past_a_blank_line_and_a_heading_inside_an_item_hide_nothing() {
     // F20: two bold decisions, a blank line between them, then the next section.
     let bold = "## Waiting for the human\n**Approve the production deployment.**\n\n**Approve the production rollback plan.**\n\n## Also noticed\n- x\n";
-    assert_eq!(items(bold), Some(vec!["**Approve the production deployment.**".to_string(), "**Approve the production rollback plan.**".to_string()]));
+    assert_eq!(items(bold), Some(vec!["Approve the production deployment.".to_string(), "Approve the production rollback plan.".to_string()]));
     // F21: a heading two spaces in is inside the first list item, as Markdown reads it, not the section's end.
     let inside = "## Waiting for the human\n- Approve the production install.\n\n  ## Context\n\n  The window is short.\n\n- Confirm the database maintenance window.\n\n## Also noticed\n- x\n";
     let got = items(inside).unwrap();
@@ -122,4 +122,12 @@ fn round_20_a_code_example_that_is_a_list_item_of_its_own_hides_nothing_and_is_n
     assert_eq!(items(fenced), Some(vec!["Approve the production install.".to_string()]));
     let tilde = "## Waiting for the human\n1. ~~~\n   ## Waiting for the human\n   - Sample only\n   ~~~\n2. Approve the production install.\n";
     assert_eq!(items(tilde), Some(vec!["Approve the production install.".to_string()]));
+}
+
+#[test]
+fn round_21_a_code_example_in_a_list_tab_indented_or_left_open_hides_nothing() {
+    let approve = Some(vec!["Approve the production install.".to_string()]);
+    assert_eq!(items("## Waiting for the human\n- ```sh\n\techo example\n\t```\n- Approve the production install.\n"), approve, "tab-indented");
+    assert_eq!(items("## Waiting for the human\n- ```\n  example\n- Approve the production install.\n"), approve, "left open: the next item ends it");
+    assert_eq!(items("## Waiting for the human\n1. Run this first:\n\n\t\tcode\n2. Approve the production install.\n").map(|v| v.last().cloned()), Some(Some("Approve the production install.".to_string())), "an indented code block by tabs");
 }

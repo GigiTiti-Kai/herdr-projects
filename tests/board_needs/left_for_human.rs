@@ -242,7 +242,7 @@ fn a_decision_written_in_bold_waits_for_you_and_archiving_every_done_task_leaves
     let id = w.add("Ship it");
     std::fs::write(sw::store::files::dir_of(&id).join("closing.md"), "Merged.\n\n## Waiting for the human\n**Approve the staging rollout.**\n").unwrap();
     sw::store::tasks::patch(&id, |t| t.put("stage", "done")).unwrap();
-    assert_eq!(task(&id).at("leftForHuman"), &json!(["**Approve the staging rollout.**"]));
+    assert_eq!(task(&id).at("leftForHuman"), &json!(["Approve the staging rollout."]));
     let swept = sw::actions::archive_done::archive_done(None).unwrap();
     assert!(swept.archived.is_empty() && !task(&id).b("archivedAt"), "{}", swept.said);
     assert_eq!(group_of(&as_row(&row(&id))), "needs you");
