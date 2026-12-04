@@ -54,7 +54,9 @@ Where the board reads it: what the task said last decides.
 - Inside a list item is what is as far in as its text (`  ## Context` under `- Approve …`, a paragraph after a blank
   line), as Markdown reads a list, and so is a line at the margin straight under its text (a lazy continuation, bold or
   ending in a colon): it goes on that item, and the list goes on after it. Only a `#` heading at the margin interrupts a
-  lazy continuation. A blank line between two items of its list ends nothing.
+  lazy continuation. A blank line between two items of its list ends nothing. Under a nested list (`  - [ ] …`), a
+  line as far in as the outer item's text is still inside that outer item.
+- A horizontal rule (`---`, `***`, `___`) separates, as a blank line does: it is never an item.
 - `none`, `None.`, `**None**`, `n/a`, `nothing`, `なし`, `特になし`, alone on their line, or no lines at all: nothing is left, the
   task is done as ever. `None, but …` is an item.
 - A list mark may be followed by a space or a tab (`2.<tab>Confirm …`). A line in bold is words like any other: a

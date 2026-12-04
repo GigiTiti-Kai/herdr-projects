@@ -89,3 +89,17 @@ fn round_17_a_second_bold_decision_past_a_blank_line_and_a_heading_inside_an_ite
     assert_eq!(task(&id).arr("leftForHuman").len(), 2);
     assert!(row(&id).s("note").contains("Confirm the database maintenance window."));
 }
+
+#[test]
+fn round_18_a_nested_checklist_before_a_heading_in_the_item_and_a_rule_after_none() {
+    // F22: a nested checklist, then a heading as far in as the outer item's text: still inside the outer item.
+    let nested = "## Waiting for the human\n- Approve the production install.\n  - [ ] Check the backup first\n\n  ## Context\n\n  The window is short.\n\n- Confirm the database maintenance window.\n\n## Also noticed\n- x\n";
+    let got = items(nested).unwrap();
+    assert!(got.iter().any(|i| i == "Confirm the database maintenance window."), "{got:?}");
+    assert!(got[0].starts_with("Approve the production install."), "{got:?}");
+    // F23: a horizontal rule after an explicit none is no decision, in any of its spellings.
+    for rule in ["---", "***", "___", "- - -", " * * *", "-----"] {
+        assert_eq!(items(&format!("## Waiting for the human\nnone\n\n{rule}\n\n## Also noticed\n- x\n")), Some(vec![]), "{rule}");
+    }
+    assert_eq!(items("## Waiting for the human\n- OK to deploy\n\n---\n\n- OK to restart\n").map(|v| v.len()), Some(2), "a rule between two decisions hides neither");
+}

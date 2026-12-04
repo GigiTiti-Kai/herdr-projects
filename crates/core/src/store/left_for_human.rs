@@ -27,6 +27,11 @@ fn atx(line: &str) -> Option<usize> {
     let n = l.chars().take_while(|c| *c == '#').count();
     ((1..=6).contains(&n) && l[n..].chars().next().is_none_or(|c| c == ' ' || c == '\t')).then_some(n)
 }
+/// A horizontal rule (`---`, `***`, `___`, `- - -`): a separator, never words.
+fn rule(line: &str) -> bool {
+    let marks: Vec<char> = line.chars().filter(|c| !c.is_whitespace()).collect();
+    indent(line) <= 3 && marks.len() >= 3 && ['-', '*', '_'].contains(&marks[0]) && marks.iter().all(|c| *c == marks[0])
+}
 /// The line without its list mark (`-`, `*`, `+`, `•`, `1.`, `1)`, then a space or a tab; `・`), or None when it has none.
 fn after(r: &str) -> Option<&str> { r.starts_with([' ', '\t']).then(|| r.trim()) }
 fn listed(line: &str) -> Option<&str> {
@@ -67,20 +72,25 @@ pub fn items(note: &str) -> Option<Vec<String>> {
     // `##`) is part of it, and every paragraph in it is an item, past a blank line too (shown rather than buried). Under
     // a heading in bold or plain words, any `#` heading ends it, and so does a paragraph past a blank line after its items.
     let level = atx(lines[at]).unwrap_or(0);
-    // `bullet`: the item above is a list item (`- x`), not a plain line; `col`: where its text begins.
-    let (mut out, mut begun, mut gap, mut kept, mut bullet, mut col): (Vec<String>, _, _, _, _, _) = (vec![], false, false, false, false, 0);
+    // `bullet`: the item above is a list item (`- x`), not a plain line; `cols`: where the text of each list item still
+    // open begins, the outermost first.
+    let (mut out, mut begun, mut gap, mut kept, mut bullet): (Vec<String>, _, _, _, _) = (vec![], false, false, false, false);
+    let mut cols: Vec<usize> = vec![];
     let more = |out: &mut Vec<String>, kept: bool, l: &str| if kept { if let Some(last) = out.last_mut() { last.push(' '); last.push_str(l.trim()); } };
     for l in &lines[at + 1..] {
         if l.trim().is_empty() { gap = begun; continue; }
+        // A horizontal rule separates, as a blank line does; it is no item.
+        if rule(l) { if begun && level == 0 { break; } (gap, bullet) = (begun, false); cols.clear(); continue; }
         let (own, ind, head) = (listed(l), indent(l), atx(l));
-        // In as far as the list item's text or further, it is inside that item, as Markdown reads a list: a heading
-        // there (`  ## Context`) too. It goes on that item, and the list goes on after it.
-        if begun && bullet && own.is_none() && ind >= col { more(&mut out, kept, l); gap = false; continue; }
+        // In as far as the text of a list item still open or further (the outermost one's, under a nested list too), it
+        // is inside that item, as Markdown reads a list: a heading there (`  ## Context`) too. It goes on the item above,
+        // and the list goes on after it.
+        if begun && own.is_none() && cols.first().is_some_and(|c| ind >= *c) { more(&mut out, kept, l); gap = false; continue; }
         // Less indented, or straight under a list item's text at the margin (a lazy continuation, bold or ending in a
         // colon all the same): it belongs to the item above it too. Only a `#` heading interrupts it.
         if begun && own.is_none() && head.is_none() && (ind > 0 || (bullet && !gap)) { more(&mut out, kept, l); gap = false; continue; }
         // A heading inside it (`### Production rollout`): what comes under it is read anew, as under its own heading.
-        match head { Some(n) if level > 0 && n > level => { (begun, gap, bullet) = (false, false, false); continue; } Some(_) => break, None => {} }
+        match head { Some(n) if level > 0 && n > level => { (begun, gap, bullet) = (false, false, false); cols.clear(); continue; } Some(_) => break, None => {} }
         // Indented four or more before any item: a code block, an example.
         if !begun && ind >= 4 { continue; }
         if gap && own.is_none() && level == 0 { break; }
@@ -88,7 +98,9 @@ pub fn items(note: &str) -> Option<Vec<String>> {
         if own.is_none() && l.trim().ends_with([':', '：']) { if begun && level == 0 { break; } continue; }
         (begun, gap, bullet) = (true, false, own.is_some());
         let item = own.unwrap_or(l.trim());
-        col = if own.is_some() { l.find(item).unwrap_or(0) } else { 0 };
+        // A list item closes the ones nested deeper than its own mark; a plain line closes them all.
+        cols.retain(|c| own.is_some() && *c <= ind);
+        if own.is_some() { cols.push(l.find(item).unwrap_or(0)); }
         kept = !item.is_empty() && !is_none(item);
         if kept { out.push(item.to_string()); }
     }
