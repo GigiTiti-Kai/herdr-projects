@@ -11,6 +11,9 @@ the agents. The shorter check of a fix round (`check.again`, [shorter checks](sh
   for one job alone, so it does not try.
 - **One fixed run.** It looks for the run of `ci.yml` that the push started: the same commit, the same branch, event
   `push`. Its id, attempt and workflow are kept from then on.
+- **The branch merged with main.** The push's run brings main into the task's branch before it checks, as the pull
+  request's merge would; a branch that no longer merges with main fails the check. It is the one run of the commit: a
+  pull request's own run does its jobs only for a branch of another repo, and skips them for one of this repo.
 - **Only a success of that very run counts.** The run must have ended `success` on the commit the check started from,
   as the same attempt and workflow, and that commit must still be checked out when it ends.
 - **No longer than the board allows.** The board hands it `check.timeout` (`HERDR_PROJECTS_CHECK_TIMEOUT`, in
