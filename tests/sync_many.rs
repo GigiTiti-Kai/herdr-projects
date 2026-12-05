@@ -10,6 +10,9 @@ use sw::json::*;
 use sw::store::tasks::{update, Change};
 
 fn housekeep(w: &World) { sw::housekeeping::housekeeping(&w.socket, sw::housekeeping::Force::Yes); }
+/// A world on a clock that stands still: the real one steps back under load (WSL, up to ~2s), and a retry set due a
+/// moment ago would then not be due yet.
+fn still_world() -> World { let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never" }), ..Default::default() }); sw::clock::set(Some(sw::clock::now())); w }
 fn holds(dir: &Path, sha: &str) -> bool { common::worktrees::git(dir, &["merge-base", "--is-ancestor", sha, "HEAD"]).is_ok() }
 /// Someone else pushes to `branch` at the remote: what they pushed.
 fn they_push(w: &World, branch: &str, file: &str) -> String {
@@ -110,7 +113,7 @@ fn a_finished_turn_whose_remote_cannot_be_reached_at_all_waits_before_its_push_a
 
 #[test]
 fn a_merge_that_cannot_fetch_main_waits_as_behind_main_and_is_not_failed_and_goes_on_once_the_remote_answers() {
-    let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never" }), ..Default::default() });
+    let w = still_world();
     let id = to_approval(&w, "Approved");
     // main cannot be fetched now, pushing still works
     let (bare, gone) = (w.base.join("origin.git").display().to_string(), w.base.join("gone.git").display().to_string());

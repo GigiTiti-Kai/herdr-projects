@@ -14,7 +14,8 @@ fn count(w: &World, re: &str) -> usize { matching(w, re).len() }
 fn the_agent(w: &World, id: &str) -> Value { agent_of(w, task(id).at("link").s("pane")) }
 fn said_times(w: &World, id: &str, words: &str) -> usize { the_agent(w, id).arr("prompts").iter().filter(|x| text(x).contains(words)).count() }
 fn drain() { flush(); sw::runner::drain_jobs(&|job, id, extra| { sw::jobs::run_job(job, id, extra); flush(); }); }
-fn quiet() -> World { world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() }) }
+/// On a clock that stands still: the real one steps back under load (WSL, up to ~2s), and a retry due "now" then never comes.
+fn quiet() -> World { let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() }); sw::clock::set(Some(sw::clock::now())); w }
 fn tell(id: &str, words: &str) { sw::actions::talk::tell(id, words, false).unwrap(); }
 fn first_agent(w: &World, f: impl FnOnce(&mut Value)) { w.patch(|s| { if let Some(p) = s["panes"].as_array_mut().unwrap().iter_mut().find(|p| p.at("agent").is_object()) { f(&mut p["agent"]); } }); }
 
