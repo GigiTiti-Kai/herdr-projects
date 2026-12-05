@@ -20,26 +20,44 @@ on:
     branches: ["**"]
 
 jobs:
+  # One commit of main for both jobs, taken once: each job merging main as it found it could check different merges.
+  # Not run for a push of main itself. Its failure is GitHub's (check-cloud.sh), and the jobs after it do not run.
+  main:
+    if: github.ref_name != github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.main.outputs.sha }}
+    steps:
+      - name: Choose main
+        id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAIN: ${{ github.event.repository.default_branch }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$MAIN" --jq .sha)
+          [ -n "$sha" ]
+          echo "main is $sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: main
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      # Main as it was at the push, the same commit for both jobs whenever each starts. Not one of check-cloud.sh's
-      # own_steps: main that cannot be fetched is GitHub's or the network's, not the code's.
+      # The commit of main the job main chose. Not one of check-cloud.sh's own_steps: main that cannot be fetched is
+      # GitHub's or the network's, not the code's.
       - name: Fetch main
-        if: github.ref_name != github.event.repository.default_branch
+        if: needs.main.outputs.sha != ''
         env:
-          MAIN: ${{ github.event.repository.default_branch }}
-          PUSHED_AT: ${{ github.event.repository.pushed_at }}
+          MAIN_AT_PUSH: ${{ needs.main.outputs.sha }}
         run: |
-          git fetch -q origin "$MAIN"
-          main=$(git rev-list -1 --first-parent --before="@$PUSHED_AT" FETCH_HEAD)
-          [ -n "$main" ] || { echo "::error::No commit of $MAIN at the push ($PUSHED_AT)."; exit 1; }
-          echo "Merging $MAIN at $main"
-          echo "MAIN_AT_PUSH=$main" >> "$GITHUB_ENV"
+          git fetch -q origin "$MAIN_AT_PUSH"
+          echo "Merging main at $MAIN_AT_PUSH"
+          echo "MAIN_AT_PUSH=$MAIN_AT_PUSH" >> "$GITHUB_ENV"
 
       - name: Install Rust
         run: |
@@ -88,25 +106,24 @@ jobs:
   macos:
     # shortcut: Intel, because the arm64 runners are too few: since 2026-11-02 a job there often gets none and GitHub
     # cancels it after 15 minutes, with no step run. Back to macos-15 when they are enough again; arm64 goes untested here.
+    needs: main
+    if: ${{ !failure() && !cancelled() }}
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      # Main as it was at the push, the same commit for both jobs whenever each starts. Not one of check-cloud.sh's
-      # own_steps: main that cannot be fetched is GitHub's or the network's, not the code's.
+      # The commit of main the job main chose. Not one of check-cloud.sh's own_steps: main that cannot be fetched is
+      # GitHub's or the network's, not the code's.
       - name: Fetch main
-        if: github.ref_name != github.event.repository.default_branch
+        if: needs.main.outputs.sha != ''
         env:
-          MAIN: ${{ github.event.repository.default_branch }}
-          PUSHED_AT: ${{ github.event.repository.pushed_at }}
+          MAIN_AT_PUSH: ${{ needs.main.outputs.sha }}
         run: |
-          git fetch -q origin "$MAIN"
-          main=$(git rev-list -1 --first-parent --before="@$PUSHED_AT" FETCH_HEAD)
-          [ -n "$main" ] || { echo "::error::No commit of $MAIN at the push ($PUSHED_AT)."; exit 1; }
-          echo "Merging $MAIN at $main"
-          echo "MAIN_AT_PUSH=$main" >> "$GITHUB_ENV"
+          git fetch -q origin "$MAIN_AT_PUSH"
+          echo "Merging main at $MAIN_AT_PUSH"
+          echo "MAIN_AT_PUSH=$MAIN_AT_PUSH" >> "$GITHUB_ENV"
 
       - name: Install Rust
         run: |
