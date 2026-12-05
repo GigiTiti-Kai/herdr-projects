@@ -94,7 +94,9 @@ fn a_finished_turn_whose_remote_cannot_be_reached_at_all_waits_before_its_push_a
     assert!(t.at("syncBlocked").s("detail").contains("does not appear to be a git repository"));
     assert!(t.s("msg").starts_with("Behind main")); assert_ne!(row(&id).s("state"), "error");
     assert!(finish_line::approve(&id, None, false).unwrap_err().msg.contains("behind main and cannot be approved yet"));
-    // still unreachable at the next try: it keeps waiting, and still goes on by itself later
+    // still unreachable at the next try: it keeps waiting, and still goes on by itself later (from here on a clock that
+    // stands still, as in still_world: the push before needs it to move)
+    sw::clock::set(Some(sw::clock::now()));
     update(&id, |t| { t.put("syncRetryAt", sw::clock::now() - 1); Ok(Change::Write) }).unwrap();
     housekeep(&w);
     let t = settle(&id);
