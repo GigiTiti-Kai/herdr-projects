@@ -1,5 +1,5 @@
-# Runs the whole check (`npm run check -- --all`: build, made tables, the repo's rules, every test) on every push and
-# pull request, on Linux; and on macOS the check of the areas whose tests differ there: a plan writer's read-only mount,
+# Runs the whole check (`npm run check -- --all`: build, made tables, the repo's rules, every test) on every push, on
+# Linux; and on macOS the check of the areas whose tests differ there: a plan writer's read-only mount,
 # made with `sandbox-exec` (plan_sandbox, its real_programs_ test refuses a write into the guarded folders for real;
 # plan_steps, macOS's own words when it cannot be made), a process's state read with `ps` (detached_jobs), locks taken
 # with the kernel's flock, macOS having no `flock` command (home_folder_more), `wc`'s padded count (finish_commit), a temp
@@ -11,10 +11,12 @@
 # any other step that fails is GitHub's, and the task waits for you (docs/check-on-github.md).
 name: Check
 
+# Only on push: a pull request's head is a push to its branch here, and that run's checks show on the pull request too.
+# With pull_request as well, every commit of a pull request ran twice; GitHub stopped this fork's Actions for that
+# usage on 2026-12-03. A pull request from another repo's branch gets no run (none is opened here).
 on:
   push:
     branches: ["**"]
-  pull_request:
 
 jobs:
   check:
