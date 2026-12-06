@@ -76,7 +76,7 @@ fn a_tasks_branch_that_is_a_symbolic_ref_is_not_followed_by_the_clean_up() {
     w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], ["checkout", "-q", "-b", "other"], ["branch", "keep"], ["symbolic-ref", own, "refs/heads/keep"]]))] }));
     sw::actions::talk::tell(&id, "The first one.", false).unwrap();
     let t = done_as_merged(&w, &id);
-    assert!(has_branch(&w, "keep") && t.s("msg").contains("a symbolic ref"), "{}", t.s("msg"));
+    assert!(has_branch(&w, "keep"), "the branch it points at is left: {}", t.s("msg"));
 }
 
 #[test]

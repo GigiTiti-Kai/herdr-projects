@@ -180,14 +180,7 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     if t.b("branch") && tip_of() != tip { kept.push(format!("branch {} (new work arrived during clean-up)", t.s("branch"))); }
     else if t.b("branch") && git_out(&root, &["rev-parse", "--verify", &format!("refs/heads/{}", t.s("branch"))]).is_ok() {
         let flag = if o.delete_branch == "always" || spent { "-D" } else { "-d" };
-        let b = t.s("branch");
-        // git's own delete (it never deletes a branch checked out anywhere), never through a symbolic ref. It says the
-        // commit it deleted: one added after the last look is put back at once, and the branch kept.
-        if git_out(&root, &["symbolic-ref", "-q", &format!("refs/heads/{b}")]).is_ok() { kept.push(format!("branch {b} (a symbolic ref)")); }
-        else { match git_out(&root, &["-c", "core.abbrev=40", "branch", flag, b]) {
-            Err(_) => kept.push(format!("branch {b} (not merged yet)")),
-            Ok(said) => { let was = said.rsplit("(was ").next().unwrap_or("").trim_end_matches(&[')', '.', '\n'][..]).to_string(); let was = if was.len() == 40 { was } else { tip.clone() }; if was != tip { let _ = git_out(&root, &["branch", b, &was]); kept.push(format!("branch {b} (new work arrived during clean-up)")); } }
-        } }
+        if git_out(&root, &["branch", flag, t.s("branch")]).is_err() { kept.push(format!("branch {} (not merged yet)", t.s("branch"))); }
     }
     Cleanup { kept, ends, ..Default::default() }
 }
