@@ -2,8 +2,9 @@
 
 **A task that is done, leaves you nothing, and still has its agent's pane open stands under its own heading, `ready to
 close`.** Nothing of it is left to do: its work is merged (or finished with nothing to merge), its closing note leaves
-you nothing, and its agent is at rest. Exit its agent or archive the task whenever you like; nothing is lost either
-way.
+you nothing, and its agent is at rest. Archive the task whenever you like: archiving runs the board's clean-up, which
+still keeps its space while something runs in it ([when a task is done](how-work-gets-done.md#when-a-task-is-done)).
+Or exit its agent yourself.
 
 ```
  ▾ working
@@ -25,14 +26,15 @@ All of these at once:
 - it **leaves you nothing**: its closing note's `Waiting for the human` says `none` or has no items. One that leaves you
   something waits for you under **needs you** instead ([what a finished task leaves for you](left-for-human.md));
 - it is **not archived**;
-- **its own pane is open** in Herdr, as the board last read it, with its agent **at rest** in it (idle or done) or gone
-  from it (its shell is left).
+- **its own pane is open** in Herdr, as the board last read it, with its agent **at rest** in it (idle or done).
+  A pane whose agent has exited stays under done: what runs at its shell may be yours.
 
 It goes back under **done** by itself when any of that stops being so:
 
 - its pane closes: the board's own clean-up ([when a task is done](how-work-gets-done.md#when-a-task-is-done)), the agent
   exiting and its pane closed, or archiving it;
 - a turn starts in its pane (you typed to it): it is not to be closed while it works;
+- its agent exits, or Herdr cannot say where its agent stands;
 - its pane cannot be read (Herdr not running, another session): the board does not guess.
 
 The board closes a done task's space by itself once its agent has been quiet for ten minutes, so most rows stand here
@@ -53,7 +55,7 @@ It is a heading, not a new state. Everything else reads it as done:
 
 - `list` and `list --json` say `done` (its `state` and `stage`);
 - `archive --done` archives it with the other done tasks;
-- the filter row has no button of its own for it: it is under **All**, and not under **Done** (as 運用中 is not under
-  **Working**);
+- the filter row has no button of its own for it: it is under **All**, and under **Done** with every other done task
+  (counted there too);
 - a project's band, a hand-over tag (`[委任先 APP-24・完了]`), `board.notify` and automations treat it as done: it
   rings nothing.

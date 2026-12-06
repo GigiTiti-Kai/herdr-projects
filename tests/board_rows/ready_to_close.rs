@@ -51,11 +51,12 @@ fn a_done_task_whose_pane_is_still_open_is_ready_to_close_until_its_pane_closes(
 fn only_a_done_task_with_nothing_left_and_a_pane_open_at_rest_is_ready_to_close() {
     let now = sw::clock::now();
     let at = |v: serde_json::Value| section_of(&obj(v), now);
-    let open = json!({ "status": "idle", "pane": { "pane_id": "w1:p1" } });
+    let open = json!({ "status": "idle", "agent": { "agent_status": "idle" }, "pane": { "pane_id": "w1:p1" } });
     assert_eq!(at(json!({ "stage": "done", "state": "done", "live": open })), READY_TO_CLOSE);
-    assert_eq!(at(json!({ "stage": "done", "state": "done", "live": { "status": "done", "pane": {} } })), READY_TO_CLOSE);
-    assert_eq!(at(json!({ "stage": "done", "state": "done", "live": { "status": null, "pane": {} } })), READY_TO_CLOSE, "its agent exited, its shell still there");
-    for live in [json!({ "status": "working", "pane": {} }), json!({ "status": "blocked", "pane": {} }), json!({ "status": "unknown", "pane": {} }), json!({ "gone": true }), json!({ "down": true }), json!({ "away": "other" }), json!({ "pane": {} }), json!(null)] {
+    assert_eq!(at(json!({ "stage": "done", "state": "done", "live": { "status": "done", "agent": {}, "pane": {} } })), READY_TO_CLOSE);
+    // Its agent exited (its shell may run a command of yours), a status herdr does not give, a turn under way, a pane
+    // gone, no reading: done.
+    for live in [json!({ "status": null, "pane": {} }), json!({ "status": null, "agent": {}, "pane": {} }), json!({ "status": "working", "agent": {}, "pane": {} }), json!({ "status": "blocked", "agent": {}, "pane": {} }), json!({ "status": "unknown", "agent": {}, "pane": {} }), json!({ "gone": true }), json!({ "down": true }), json!({ "away": "other" }), json!({ "pane": {} }), json!(null)] {
         assert_eq!(at(json!({ "stage": "done", "state": "done", "live": live })), "done", "{live}");
     }
     assert_eq!(at(json!({ "stage": "done", "state": "blocked", "leftForHuman": ["Restart the board"], "live": open })), "needs you", "it leaves you something");
