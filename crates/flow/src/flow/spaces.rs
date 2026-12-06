@@ -31,7 +31,8 @@ pub fn made_by_herdr(api: &Herdr, root: &Path) -> Option<String> {
     let id = read_obj(&spaces_file()).unwrap_or_default().t(&format!("{}|{}", api.socket_path(), real(root).display()));
     (!id.is_empty()).then_some(id)
 }
-fn cleanup_on(task: Option<&Obj>) -> bool { setting("workspace.cleanup", task) == json!(true) }
+/// On for you, or for a task you asked to close (actions/close.rs).
+fn cleanup_on(task: Option<&Obj>) -> bool { setting("workspace.cleanup", task) == json!(true) || task.is_some_and(crate::actions::close::closing) }
 /// The housekeeping pass looks again at the ones that could not be closed when their last task ended.
 pub fn sweep_repo_spaces(socket: &str) {
     if !cleanup_on(None) { return; } // off for you: nothing is closed behind your back

@@ -187,7 +187,7 @@ fn tidy_with(id: &str, delete_branch: &str, held: bool) {
     let Some(t) = get(id) else { return };
     if t.b("archivedAt") { return; }
     // Kept as it is (`workspace.cleanup` off): its temporary files go all the same, as far as its open agent lets them.
-    if setting("workspace.cleanup", Some(&t)) != json!(true) {
+    if setting("workspace.cleanup", Some(&t)) != json!(true) && !crate::actions::close::closing(&t) {
         let n = if t.s("stage") == "done" { crate::leftovers::sweep::free_ended(&t) } else { 0 };
         if !crate::leftovers::said(n).is_empty() { let _ = update_wait(id, 10000, |c| { if c.s("stage") != "done" { return Ok(Change::Keep); } let m = crate::leftovers::with_said(c.s("msg"), n); c.put("msg", m); Ok(Change::Write) }); }
         return;
@@ -248,6 +248,12 @@ pub fn cleanup_held(id: &str) -> bool {
     tidy_with(id, &t.at("tidy").t("deleteBranch"), true);
     release(id, false);
     get(id).is_some_and(|c| c.at("tidy").is_object() && c.at("closeout").has("was"))
+}
+/// Closing by your ask (actions/close.rs): its clean-up, the closeout first, once now, under its runner marker.
+pub fn tidy_now(id: &str) {
+    let Ok(Some(t)) = claim(id, "cleanup", |_| {}) else { return };
+    tidy_with(id, &t.at("tidy").t("deleteBranch"), true);
+    release(id, false);
 }
 /// Clean-up holds a runner marker like every other long step, so archive answers "busy" until it has ended.
 pub fn cleanup_job(id: &str, delete_branch: &str) {

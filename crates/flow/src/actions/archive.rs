@@ -33,9 +33,14 @@ pub fn archive_deferred(id: &str) -> Res<Task> {
     archive_if(id, &|t| {
         let (asked, co) = (t.i("archiveAfterTidy"), t.at("closeout"));
         let exited = ["agent_exited", "pane_closed"].contains(&co.s("phase")) && co.i("exitedAt") >= asked;
-        t.s("stage") == "done" && asked > 0 && !t.b("tidy") && !crate::land::closeout::was_held(t) && (t.i("cleaned") >= asked || exited)
+        // Closing by your ask (close.rs): once its clean-up is through, whatever it kept (a checkout with changes stays).
+        let through = t.i("cleaned") >= asked || exited || super::close::closing(t);
+        t.s("stage") == "done" && asked > 0 && !t.b("tidy") && !crate::land::closeout::was_held(t) && through
     })
 }
+/// Archive it now, without waiting for the closeout you asked for before (the archive key again on a task that is
+/// closing, `archive --now`): its space closes at once, as archiving ever did.
+pub fn archive_now(id: &str) -> Res<Task> { let cur = find(id)?; archive_if(cur.s("id"), &|_| true) }
 fn archive_if(id: &str, when: &dyn Fn(&Task) -> bool) -> Res<Task> {
     let mut not_now = false;
     let (mut workspace, mut socket) = (String::new(), String::new());

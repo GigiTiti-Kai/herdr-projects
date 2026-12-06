@@ -45,8 +45,9 @@ pub fn was_held(t: &Task) -> bool { t.arr("kept").iter().any(|k| k.as_str().is_s
 /// The agent a closeout is for, as its owner knows it. `tip`: its branch; `work`: its worktree's own HEAD and what is
 /// changed in it. `terminal`: the terminal its agent was started in ("" when not
 /// known: then the one herdr shows at the send is the one every later look must see). `events`: the turn ends its hook
-/// filed (0 without one).
-pub struct Who { pub api: Herdr, pub pane: String, pub terminal: String, pub session: String, pub transcript: String, pub agent: String, pub cwd: PathBuf, pub tip: String, pub work: String, pub events: i64, pub wait_ms: i64 }
+/// filed (0 without one). `own_turn`: a save it made in its own last turn before the send counts too (a close you asked
+/// for: an agent that closed itself out already saves nothing new).
+pub struct Who { pub api: Herdr, pub pane: String, pub terminal: String, pub session: String, pub transcript: String, pub agent: String, pub cwd: PathBuf, pub tip: String, pub work: String, pub events: i64, pub wait_ms: i64, pub own_turn: bool }
 /// One look. `rec`: the record so far; `save(patch, whole)`: merge into it, or (`whole`) start it again from the patch,
 /// false when it could not be written. What is typed is written down as on its way first (`sending`, `exiting`): a
 /// record left so (it went in, or not; the record after could not be written) is never sent again.
@@ -93,7 +94,9 @@ pub fn step(w: &Who, rec: &Value, save: &dyn Fn(Value, bool) -> bool) -> Gate {
         if let Some(g) = draft() { return g; }
         let text = prompt(&w.agent);
         let sent = now(); // taken before it goes in
-        if !save(json!({ "phase": "sending", "sentAt": sent, "events": w.events, "session": w.session, "terminal": live_term, "tip": w.tip, "work": w.work, "cwd": w.cwd.display().to_string() }), true) { return wait("its record could not be written, so nothing was typed"); }
+        // From when a save counts: the send, or the start of its last turn, when that turn is over and it may count.
+        let from = if w.own_turn { last_turn(w).filter(|t| t.finished && t.began > 0).map(|t| t.began.min(sent)).unwrap_or(sent) } else { sent };
+        if !save(json!({ "phase": "sending", "sentAt": sent, "saveFrom": from, "events": w.events, "session": w.session, "terminal": live_term, "tip": w.tip, "work": w.work, "cwd": w.cwd.display().to_string() }), true) { return wait("its record could not be written, so nothing was typed"); }
         return match type_in(w, &live_term, pane, &text, save) {
             Ok(_) => { save(json!({ "phase": "checkpointing" }), false); Gate::Wait("Closeout sent: waiting for Agent Memory to accept it".into()) }
             Err(e) => { save(json!({ "phase": "", "failed": e.clone() }), false); held(format!("nothing was typed: {e}")) }
@@ -127,7 +130,7 @@ fn last_turn(w: &Who) -> Option<crate::agents::read_turn::Turn> { read_turn_of(&
 /// wait, and holds it like none).
 fn accepted_job(w: &Who, rec: &Value) -> Result<String, String> {
     let jobs = jobs_of(&w.session)?;
-    let j = accepted(&jobs, &w.cwd.display().to_string(), rec.i("sentAt")).ok_or_else(|| "Agent Memory has no accepted job for its session".to_string())?;
+    let j = accepted(&jobs, &w.cwd.display().to_string(), if rec.has("saveFrom") { rec.i("saveFrom") } else { rec.i("sentAt") }).ok_or_else(|| "Agent Memory has no accepted job for its session".to_string())?;
     if j.accepted - rec.i("sentAt") > w.wait_ms.max(1) { return Err(format!("{LATE_JOB} (its job came after the wait was over)")); }
     Ok(j.id)
 }
@@ -222,7 +225,7 @@ pub fn who_of(t: &Task) -> Option<Who> {
     let branch = if t.b("branch") { git_out(&folder_of(t.s("id")), &["rev-parse", "--verify", &format!("refs/heads/{}", t.s("branch"))]).unwrap_or_default() } else { String::new() };
     let wt = std::path::Path::new(t.s("worktree"));
     let (Ok(head), Some(changed)) = (git_out(wt, &["rev-parse", "HEAD"]), changes_of(wt)) else { return None };
-    Some(Who { work: format!("{head} {changed}"), api: h(t), pane: t.at("link").t("pane"), terminal: t.at("link").t("terminal"), session: t.t("session"), transcript: t.t("transcript"), agent: t.t("agent"), cwd: cwd_of(t), tip: branch, events: t.i("eventSeq"), wait_ms: wait_ms(Some(t)) })
+    Some(Who { work: format!("{head} {changed}"), api: h(t), pane: t.at("link").t("pane"), terminal: t.at("link").t("terminal"), session: t.t("session"), transcript: t.t("transcript"), agent: t.t("agent"), cwd: cwd_of(t), tip: branch, events: t.i("eventSeq"), wait_ms: wait_ms(Some(t)), own_turn: crate::actions::close::closing(t) })
 }
 /// `step`'s `save` for a task's own record (`closeout`): the line before the first hold (`was`) stays.
 pub fn save_to(id: &str, patch: Value, whole: bool) -> bool { save_if(id, patch, whole, &|_| true) }
@@ -239,8 +242,11 @@ pub fn save_if(id: &str, patch: Value, whole: bool, ok: &dyn Fn(&Obj) -> bool) -
     }).is_ok() && wrote.get()
 }
 pub fn gate(t: &Task) -> Gate {
-    if !on(Some(t)) || !t.at("link").b("pane") { return Gate::Go; }
+    let asked = crate::actions::close::closing(t); // a close you asked for: whatever the setting says
+    if !(on(Some(t)) || asked) || !t.at("link").b("pane") { return Gate::Go; }
     let id = t.s("id");
+    // With no agent in its pane before anything went in, there is no one to close out: the clean-up looks at its pane.
+    if asked && t.at("closeout").s("phase").is_empty() && matches!(h(t).agent_get(t.at("link").s("pane")), Ok(None)) { return Gate::Go; }
     // A park that never got as far as its agent's exit proves nothing for this closeout: it starts anew (park.rs).
     let t = &if super::park::unfinished(t) { super::park::drop_record(id); crate::store::tasks::get(id).unwrap_or_else(|| t.clone()) } else { t.clone() };
     let Some(w) = who_of(t) else { return held("its worktree cannot be read, so whether its work moved cannot be told; archive the task to close its space") };
