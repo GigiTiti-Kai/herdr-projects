@@ -44,7 +44,7 @@ const KEPT: [&str; 9] = ["session", "transcript", "handled", "usage", "spent", "
 /// could not be started after the agent was stopped: then the task has failed, visibly, with its old conversation kept.
 pub fn fresh_session(id: &str, g: &mut Guard, findings: &str, also: impl FnOnce(&mut Task)) -> Res<bool> {
     let t = g.check()?;
-    if due(&t).is_none() { return Ok(false); }
+    if due(&t).is_none() || words_waiting(&t) { return Ok(false); }
     let t = count(id, "agent", 10000).unwrap_or(t);
     let Some((limit, used)) = due(&t) else { return Ok(false) };
     let api = flow::task::h(&t);
@@ -93,17 +93,17 @@ fn started(id: &str, g: &mut Guard, t: &Task, (limit, used): (&str, f64), findin
         also(t);
     })?;
     crate::memory_wait::hold(g)?; // too little memory for its program: it waits here
-    start_agent(id, g, &prompt, None)?;
-    let t = g.set(|t| { t.put("msg", handover_line(&entry)); t.put("since", crate::clock::now()); t.put("workAt", crate::clock::now()); })?;
-    flow::sidebar::tell_sidebar(&t);
+    // Once its program was started, it is on the task: a turn the hook saw begin meanwhile is the fresh session's own.
+    match start_agent(id, g, &prompt, None) { Err(e) if !is_aborted(&e) => return Err(e), _ => {} }
+    if let Ok(t) = update_wait(id, 10000, |t| { if t.s("stage") != "working" { return Ok(Change::Keep); } t.put("msg", handover_line(&entry)); t.put("since", crate::clock::now()); t.put("workAt", crate::clock::now()); Ok(Change::Write) }) { flow::sidebar::tell_sidebar(&t); }
     Ok(())
 }
-/// A turn of yours (a reply, or words typed in its terminal): its words are in no note, so it is not cut short. It runs
-/// to its end, and stops there at its limit as it always did. Text typed into the running turn and not taken yet, too.
-fn yours(t: &Task) -> bool {
-    let board = t.at("expectedWake").is_object() || t.s("turnBy") == "start" || t.b("cutRetry");
-    !board || t.b("sent") || t.b("unsent")
-}
+/// Words of yours its conversation holds and no note would: text typed and not taken yet, or a chat with it while its
+/// work is reviewed. Its agent is not stopped then.
+fn words_waiting(t: &Task) -> bool { t.b("sent") || t.b("unsent") || t.at("chat").b("during") }
+/// A turn of yours (a reply, or words typed in its terminal) is not cut short either: it runs to its end, and stops
+/// there at its limit as it always did.
+fn yours(t: &Task) -> bool { !(t.at("expectedWake").is_object() || t.s("turnBy") == "start" || t.b("cutRetry")) || words_waiting(t) }
 /// The runner the limits' pass starts (`fresh`): the agent is near its token limit mid-turn.
 pub fn fresh_job(id: &str) {
     let Ok(Some(t)) = claim(id, "fresh", |_| {}) else { return };

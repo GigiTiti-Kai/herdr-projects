@@ -62,8 +62,8 @@ A long conversation costs more with every step: each request reads the whole con
 
 - **When**: the task has used 85% of `limit.tokens` and either its agent is at work on a turn the board gave it (the
   board counts every 15 seconds while it works), or a review failed and its findings would go back to the agent. A turn
-  of yours (a reply, words typed in its terminal, a message it has not taken yet) is not cut short: your words are in no
-  note. It runs to its end, and stops there at the limit as before. Neither is a turn whose end was already reported.
+  of yours (a reply, words typed in its terminal, a message it has not taken yet, a chat with it while its work is
+  reviewed) is not cut short: your words are in no note. It runs to its end, and stops there at the limit as before. Neither is a turn whose end was already reported.
 - **What**: the agent is stopped, and the same program starts again in the same pane, worktree and branch, with a new
   conversation. It is given a hand-over note: the task as it was given, that it is a fresh session (the first of at
   most 2) and why, the worktree and branch, its commits on the branch, how many files are changed and not committed,
