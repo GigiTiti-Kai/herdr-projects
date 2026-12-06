@@ -51,7 +51,7 @@ fn archive_if(id: &str, when: &dyn Fn(&Task) -> bool) -> Res<Task> {
         if SLOT_STAGES.contains(&t.s("stage")) || ["queued", "attempts"].contains(&t.s("stage")) || runner_alive(t) || t.b("autoMerge") || t.b("mergeIntent") {
             crate::fail!("{} is still active. Stop its agent first; an automatic merge must finish first.", t.s("id"));
         }
-        t.put("archivedAt", crate::clock::now()); t.del("archiveAfterTidy");
+        t.put("archivedAt", crate::clock::now()); t.del("archiveAfterTidy"); t.del("closeNow");
         if t.at("link").b("workspace") && t.at("link").b("ownsWorkspace") { workspace = t.at("link").t("workspace"); socket = t.at("link").t("socket"); }
         Ok(Change::Write)
     })?;

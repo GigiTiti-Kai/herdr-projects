@@ -43,7 +43,10 @@ fn its_agent_saves_and_exits_its_merged_worktree_goes_its_space_closes_and_it_is
     passes(&w, &id);
     let c = task(&id);
     assert!(c.b("archivedAt") && c.b("cleaned") && !open(&w, &c) && !Path::new(t.s("worktree")).exists(), "{}", c.s("msg"));
-    assert!(!closing(&c));
+    assert!(!closing(&c) && !c.b("closeNow"));
+    // restored: an ordinary done task again, not one that is closing
+    let r = sw::actions::archive::restore(&id).unwrap();
+    assert!(!closing(&r) && !r.b("closeNow"));
     set_fake(None);
 }
 
@@ -133,4 +136,17 @@ fn with_workspace_cleanup_off_its_branch_goes_only_once_git_calls_it_merged_and_
     assert!(c.b("archivedAt") && !open(&w, &c), "{}", c.s("msg"));
     assert!(c.s("msg").contains("unmerged work on") && Path::new(t.s("worktree")).exists(), "{}", c.s("msg"));
     set_fake(None);
+}
+
+#[test]
+fn its_pane_gone_nothing_is_typed_or_waited_for_and_it_is_cleaned_up_and_archived() {
+    let w = world();
+    let t = done(&w, 67, SAFE, true);
+    let pane = t.at("link").t("pane");
+    w.patch(|s| { s["panes"].as_array_mut().unwrap().retain(|p| p.s("pane_id") != pane); });
+    let (c, _) = close(t.s("id")).unwrap();
+    assert!(c.at("closeout").s("phase").is_empty(), "nothing typed: {:?}", c.at("closeout"));
+    passes(&w, t.s("id"));
+    let c = task(t.s("id"));
+    assert!(c.b("archivedAt") && !Path::new(t.s("worktree")).exists(), "{}", c.s("msg"));
 }

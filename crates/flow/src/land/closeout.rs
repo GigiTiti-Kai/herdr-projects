@@ -245,8 +245,9 @@ pub fn gate(t: &Task) -> Gate {
     let asked = crate::actions::close::closing(t); // a close you asked for: whatever the setting says
     if !(on(Some(t)) || asked) || !t.at("link").b("pane") { return Gate::Go; }
     let id = t.s("id");
-    // With no agent in its pane before anything went in, there is no one to close out: the clean-up looks at its pane.
-    if asked && t.at("closeout").s("phase").is_empty() && matches!(h(t).agent_get(t.at("link").s("pane")), Ok(None)) { return Gate::Go; }
+    // With no agent in its pane before anything went in (or no such pane any more), there is no one to close out: the
+    // clean-up looks at its space.
+    if asked && t.at("closeout").s("phase").is_empty() && (matches!(h(t).agent_get(t.at("link").s("pane")), Ok(None)) || pane_gone(&h(t), t.at("link").s("pane")) == Some(true)) { return Gate::Go; }
     // A park that never got as far as its agent's exit proves nothing for this closeout: it starts anew (park.rs).
     let t = &if super::park::unfinished(t) { super::park::drop_record(id); crate::store::tasks::get(id).unwrap_or_else(|| t.clone()) } else { t.clone() };
     let Some(w) = who_of(t) else { return held("its worktree cannot be read, so whether its work moved cannot be told; archive the task to close its space") };
