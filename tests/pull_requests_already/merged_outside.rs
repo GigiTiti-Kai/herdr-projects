@@ -186,6 +186,22 @@ fn work_on_main_when_an_unnamed_start_guessed_main_and_the_remotes_default_is_tr
 }
 
 #[test]
+fn work_on_main_of_a_task_started_from_develop_before_from_named_was_saved_stays_on_the_wrong_branch() {
+    // a start saved before `fromNamed`: origin/develop is a name, not a guess, and the work is only on main
+    let w = pr_world();
+    git(&w.root, &["push", "-q", "origin", "main:develop"]);
+    git(&w.root, &["fetch", "-q", "origin"]);
+    w.script(json!({ "worker": [{ "note": "Which one?" }] }));
+    let id = w.add("Legacy develop");
+    delegate(&id);
+    assert_eq!(settle(&id).s("stage"), "asks");
+    sw::store::tasks::update(&id, |t| { t.put("from", "origin/develop"); t.del("fromNamed"); Ok(sw::store::tasks::Change::Write) }).unwrap();
+    w.script(json!({ "worker": [landed_itself(json!([]))] }));
+    sw::actions::talk::tell(&id, "The first one.", false).unwrap();
+    wrong_branch(&settle(&id));
+}
+
+#[test]
 fn a_teardown_that_commits_on_another_branch_of_the_worktree_loses_nothing() {
     let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never", "workspace.teardown": "touch late.txt && git add late.txt && git -c user.email=a@t -c user.name=a commit -qm late" }), ..Default::default() });
     w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], ["checkout", "-q", "-b", "other"]]))] }));

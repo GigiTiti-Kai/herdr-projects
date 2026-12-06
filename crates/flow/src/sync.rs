@@ -103,11 +103,12 @@ pub fn landed(t: &Task, tree: &str) -> Option<(String, String)> {
     if !via_remote(&root, t) { return None; }
     // Only a fetch that went through, never the ref a failed one left (remote_main takes that for a sync); and main is
     // where the remote says, now, under its very name (ls-remote also lists refs/heads/x/refs/heads/main): or no answer.
-    // The branch it lands on: the one its start named (`fromNamed`); else the remote's own default, asked of it
-    // now (a guess of "main", with no origin/HEAD here, may be another branch than the remote's).
-    // An unnamed start's "origin/main" may itself be a guess, made when the default could not be read.
-    let b = match by_name(t) {
-        Some(b) => b,
+    // The branch it lands on: the one its start named (`fromNamed`, or any but HEAD, main and master in a start saved
+    // before that field); else the remote's own default, asked of it now. An unnamed start's origin/main or master
+    // may be a guess (delegate/from.rs), made when the default could not be read here.
+    let named = t.s("from").strip_prefix("origin/").filter(|b| t.b("fromNamed") || !["HEAD", "main", "master"].contains(b)).filter(|b| *b != "HEAD");
+    let b = match named {
+        Some(b) => b.to_string(),
         None => {
             let said = fetch::quiet_git(tree, &["ls-remote", "--symref", "origin", "HEAD"], 60000).ok()?;
             said.lines().find_map(|l| l.strip_prefix("ref: refs/heads/").and_then(|r| r.strip_suffix("\tHEAD"))).map(str::to_string)?
