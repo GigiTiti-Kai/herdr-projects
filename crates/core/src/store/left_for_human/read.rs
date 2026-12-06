@@ -51,11 +51,29 @@ fn blocks(note: &str) -> Vec<Block> {
 /// The words without the marks of a heading written as a line of its own (`X:`; `**X**` and `## X ##` are read already).
 fn bare(line: &str) -> &str { line.trim().trim_end_matches([':', '：']).trim() }
 fn is_heading(words: &str) -> bool { bare(words).eq_ignore_ascii_case(super::HEADING) }
-/// "none" and its kin with nothing after them but punctuation: "None, but …" is an item, shown rather than buried.
+/// "none" and its kin with nothing after them but punctuation, or a note in brackets on why (`none（記録は … に残した）`):
+/// "None, but …" is an item, shown rather than buried, and so is a bracket with a but or an ask anywhere in it
+/// (`なし（記録済み。ただし本番は要承認）`).
 fn is_none(item: &str) -> bool {
-    let l = item.trim().to_lowercase();
-    let l = l.trim_end_matches(|c: char| c.is_whitespace() || c.is_ascii_punctuation() || "。．、！".contains(c));
-    ["none", "n/a", "nothing", "なし", "無し", "特になし", "特に無し"].contains(&l)
+    // Punctuation at the end goes, a closing bracket only once the bracket is looked at.
+    let end = |s: &str, bracket: bool| s.trim_end_matches(|c: char| (c.is_whitespace() || c.is_ascii_punctuation() || "。．、！".contains(c)) && (bracket || c != ')')).to_string();
+    let l = end(&item.trim().to_lowercase(), false);
+    // One bracket, closed at the very end: words after it, or a second bracket, are more than a why.
+    let why = l.find(['(', '（']).map(|i| (&l[..i], &l[i..])).and_then(|(head, rest)| {
+        let inner = &rest[rest.chars().next()?.len_utf8()..];
+        let close = inner.find([')', '）'])?;
+        (close + inner[close..].chars().next()?.len_utf8() == inner.len()).then_some((head, inner[..close].trim_start()))
+    });
+    let l = match why { Some((head, why)) if !ASKS.iter().any(|w| says(why, w)) => end(head, true), _ => end(&l, true) };
+    ["none", "n/a", "nothing", "なし", "無し", "特になし", "特に無し"].contains(&l.as_str())
+}
+/// Words that make a bracket after a none add a decision rather than explain it: a but, or an ask. Not a bare `要` or
+/// `need`, which a none's why says as often (`対応不要`, `no need to act`).
+const ASKS: [&str; 25] = ["ただし", "但し", "ただ、", "しかし", "要承認", "要確認", "要対応", "必要があ", "必要です", "してください", "お願い", "but", "however", "except", "although", "unless", "apart from", "other than", "aside from", "please", "restart", "approve", "you need", "need your", "needs your"];
+/// `why` says `w` anywhere: an English word whole (`button` is no `but`).
+fn says(why: &str, w: &str) -> bool {
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+    why.match_indices(w).any(|(i, _)| !w.is_ascii() || (!word(why[..i].chars().next_back()) && !word(why[i + w.len()..].chars().next())))
 }
 /// A line that ends in a colon on its own (`The following need your OK:`): it leads in to what follows, never an item.
 fn lead_in(line: &str) -> bool { line.trim().ends_with([':', '：']) }

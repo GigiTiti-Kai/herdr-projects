@@ -4,6 +4,7 @@ pub mod ink;
 pub mod ongoing;
 pub mod projects;
 pub mod queue;
+pub mod ready_to_close;
 pub mod review_words;
 pub mod row_says;
 pub mod states;

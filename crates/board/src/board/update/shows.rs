@@ -26,8 +26,10 @@ fn group(s: &State) -> Option<&'static str> { if s.archive_view { None } else { 
 pub fn keeps_task(s: &State, r: &Obj) -> bool {
     if s.archive_view { return true; }
     if s.show == PINNED { return super::pinned::keeps(s, r); }
-    s.show != COORDS && s.show != AUTOS && group(s).is_none_or(|g| section_of(r, s.now) == g)
+    s.show != COORDS && s.show != AUTOS && group(s).is_none_or(|g| holds(g, r, s.now))
 }
+/// A filter's group holds a row of its section; Done holds every done task, ready to close too (shown/ready_to_close.rs).
+fn holds(g: &str, r: &Obj, now: i64) -> bool { let at = section_of(r, now); at == g || (g == "done" && at == crate::shown::ready_to_close::READY_TO_CLOSE) }
 /// Automations stand in the list under All and under Automations.
 pub fn keeps_all(s: &State) -> bool { s.show == 0 || s.show == AUTOS || s.archive_view }
 /// Done shows every done task, which the other filters hide.
@@ -36,7 +38,7 @@ pub fn whole(s: &State) -> bool { group(s) == Some("done") }
 /// automations' and the pinned rows its filter shows.
 pub fn counts(s: &State, items: &[std::sync::Arc<Obj>]) -> Vec<usize> {
     let live: Vec<&std::sync::Arc<Obj>> = items.iter().filter(|r| !r.b("archivedAt")).collect();
-    SHOWS.iter().enumerate().map(|(n, (_, g))| match g { Some(g) => live.iter().filter(|r| section_of(r, s.now) == *g).count() + if n == NEEDS { needing(s) } else { 0 },
+    SHOWS.iter().enumerate().map(|(n, (_, g))| match g { Some(g) => live.iter().filter(|r| holds(g, r, s.now)).count() + if n == NEEDS { needing(s) } else { 0 },
         None if n == COORDS => coords_running(s), None if n == AUTOS => super::list::autos_shown(s, "").len(),
         None if n == PINNED => super::pinned::count(s, &live), None => live.len() }).collect()
 }

@@ -3,6 +3,7 @@
 //! its end is not coming, which the list shows under its own heading after `working` (docs/ongoing.md). Its group stays
 //! `working` everywhere else.
 use super::queue::queued;
+use super::ready_to_close::{ready_to_close, READY_TO_CLOSE};
 use super::states::{group_of, is_agent, is_live, GROUPS};
 use crate::json::*;
 
@@ -10,8 +11,9 @@ use crate::json::*;
 pub const ONGOING: &str = "運用中";
 /// What line 2 of a row no agent of the board's works begins with.
 pub const NO_AGENT: &str = "エージェントなし";
-/// The list's sections, in the order they need you: the groups, with 運用中 after `working`.
-pub const SECTIONS: [&str; 6] = [GROUPS[0], GROUPS[1], GROUPS[2], ONGOING, GROUPS[3], GROUPS[4]];
+/// The list's sections, in the order they need you: the groups, with 運用中 after `working` and ready to close
+/// (shown/ready_to_close.rs) before `to do`.
+pub const SECTIONS: [&str; 7] = [GROUPS[0], GROUPS[1], GROUPS[2], ONGOING, READY_TO_CLOSE, GROUPS[3], GROUPS[4]];
 /// How long after it began to be worked by hand a row counts as ongoing: a day.
 pub const AFTER: i64 = 24 * 3600 * 1000;
 
@@ -26,5 +28,5 @@ pub fn ongoing(r: &Obj, now: i64) -> bool {
     let from = if r.at("progressFrom").is_number() { r.at("progressFrom") } else { r.at("created") };
     by_hand(r) && from.is_number() && now - from.as_i64().unwrap_or(now) > AFTER
 }
-/// The section a row stands in: its group, or 運用中.
-pub fn section_of(r: &Obj, now: i64) -> &'static str { if ongoing(r, now) { ONGOING } else { group_of(r) } }
+/// The section a row stands in: its group, 運用中, or ready to close.
+pub fn section_of(r: &Obj, now: i64) -> &'static str { if ongoing(r, now) { ONGOING } else if ready_to_close(r) { READY_TO_CLOSE } else { group_of(r) } }
