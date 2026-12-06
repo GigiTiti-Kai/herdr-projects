@@ -124,13 +124,12 @@ fn findings_for_an_agent_near_its_limit_go_to_a_fresh_session_and_limit_total_ca
     assert_eq!(sessions(&t), vec![("near its 500k token limit, with 450k used".to_string(), 450000.0)]);
     let told = prompts(&w, t.at("link").s("pane")).last().cloned().unwrap_or_default();
     assert!(told.contains("The file says v1, the task asked for v2"), "{told}");
-    // the new session comes near its own limit, but every session together is at limit.total: no fresh session, and at
-    // the end of its turn it stops at the total
-    let file = spends(&w, &id, 2, 430000);
+    // the new session comes near its own limit, but every session together is past limit.total: no fresh session, and
+    // it is stopped there, mid-turn, at the total
+    spends(&w, &id, 2, 430000);
     tick(&w, 1);
-    assert_eq!((settle(&id).s("stage"), starts(&w).len()), ("working", 2));
-    ends(&w, &id, &file);
     let t = settle(&id);
+    assert_eq!(starts(&w).len(), 2);
     assert_eq!((t.t("stage"), t.t("msg"), t.at("limitStop").t("what")), ("stopped".into(), "stopped at 800k tokens in all after 1 fresh session".into(), "total".into()), "{}", t.at("failure"));
     let d = sw::actions::finish_line::details(&id).unwrap();
     assert_eq!(d.at("limits").at("total"), &json!({ "limit": "800k", "used": 880000.0 }));
@@ -215,6 +214,30 @@ fn a_process_of_the_agent_that_does_not_end_keeps_the_fresh_session_from_startin
     tick(&w, 1);
     let t = settle(&id);
     assert_eq!((starts(&w).len(), handovers(&t).len(), t.t("stage"), t.at("failure").t("title")), (1, 0, "failed".into(), "Could not stop the agent for a fresh session".into()), "{}", t.at("failure"));
+}
+
+#[test]
+fn a_note_goes_to_no_agent_herdr_shows_in_another_terminal() {
+    let w = world();
+    let id = at_work(&w, json!({ "limit.tokens": "500k" }), json!([]));
+    spends(&w, &id, 1, 450000);
+    w.patch(|s| s["swapOnStart"] = json!("term_foreign"));
+    tick(&w, 1);
+    let t = settle(&id);
+    let pane = t.at("link").t("pane");
+    assert_eq!((starts(&w).len(), prompts(&w, &pane).len(), t.t("stage")), (2, 0, "failed".into()), "the agent started there was typed nothing: {}", t.at("failure"));
+    assert!(t.at("failure").s("detail").contains("its pane is another terminal's now"), "{}", t.at("failure"));
+    assert_eq!((handovers(&t).len(), t.at("freshTerm").is_null()), (0, true));
+}
+
+#[test]
+fn past_limit_total_mid_turn_the_agent_is_stopped_at_once() {
+    let w = world();
+    let id = at_work(&w, json!({ "limit.total": "400k" }), json!([]));
+    spends(&w, &id, 1, 410000);
+    tick(&w, 1);
+    let t = settle(&id);
+    assert_eq!((t.t("stage"), t.t("msg"), row(&id).t("state")), ("stopped".into(), "stopped at 400k tokens in all".into(), "blocked".into()), "{}", t.at("failure"));
 }
 
 #[test]

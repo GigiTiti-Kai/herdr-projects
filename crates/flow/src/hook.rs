@@ -19,7 +19,7 @@ use crate::json::*;
 use crate::limits::run::granted;
 use crate::runner::{runner_alive, spawn_runner};
 use crate::store::{failures::failure_patch, files::{data_dir, has_tasks}, handovers::fresh_list, inbox::{pending_text, take_text, untake_text}, repos::cwd_of, tasks::{get, list, update_wait, Change, ListOpts, Task}};
-use crate::submit::{hand, not_started, note_sent, rest, took, unconfirmed::taken};
+use crate::submit::{not_started, note_sent, rest, took, unconfirmed::taken};
 use std::path::Path;
 
 /// Stages in which a finished turn nobody saw start (a short turn, a herdr restart, a lock wait) still counts.
@@ -272,8 +272,8 @@ fn deliver_inbox(t: &Task, api: &Herdr) {
         Ok(Change::Write)
     });
     let text = items.iter().map(|m| m.t("text")).collect::<Vec<_>>().join("\n\n");
-    match hand(api, t.at("link").s("pane"), &text) {
-        Ok(mark) => note_sent(id, mark, &text, items[0].b("first")),
+    match crate::submit::hand_as(api, t.at("link").s("pane"), &text, t.so("freshTerm")) {
+        Ok(mark) => { note_sent(id, mark, &text, items[0].b("first")); if t.b("freshTerm") { let _ = update_wait(id, 10000, |t| { t.del("freshTerm"); Ok(Change::Write) }); } } // a fresh session's note went out (limits/fresh.rs)
         Err(e) => {
             let _ = untake_text(id, items.len());
             let _ = update_wait(id, 10000, |t| { for (k, v) in &before { t.put(k, v.clone()); } Ok(Change::Write) });

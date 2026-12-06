@@ -146,8 +146,9 @@ fn started(id: &str, g: &mut Guard, t: &Task, (limit, used): (&str, f64), findin
     })?;
     crate::memory_wait::hold(g)?; // too little memory for its program: it waits here
     // Once its program was started, it is on the task: a turn the hook saw begin meanwhile is the fresh session's own.
-    match start_agent(id, g, &prompt, None) { Err(e) if !is_aborted(&e) => return Err(e), _ => {} }
-    if let Ok(t) = update_wait(id, 10000, |t| { if t.s("stage") != "working" { return Ok(Change::Keep); } t.del("freshTerm"); t.put("msg", handover_line(&entry)); t.put("since", crate::clock::now()); t.put("workAt", crate::clock::now()); Ok(Change::Write) }) { flow::sidebar::tell_sidebar(&t); }
+    let how = match start_agent(id, g, &prompt, None) { Err(e) if !is_aborted(&e) => return Err(e), Ok(h) => h, Err(_) => "" };
+    // A note that waits behind a dialog keeps the terminal it may go to, until it goes (hook.rs).
+    if let Ok(t) = update_wait(id, 10000, |t| { if t.s("stage") != "working" { return Ok(Change::Keep); } if how != "queued" { t.del("freshTerm"); } t.put("msg", handover_line(&entry)); t.put("since", crate::clock::now()); t.put("workAt", crate::clock::now()); Ok(Change::Write) }) { flow::sidebar::tell_sidebar(&t); }
     Ok(())
 }
 /// Words of yours its conversation holds and no note would: text typed and not taken yet, or a chat with it while its

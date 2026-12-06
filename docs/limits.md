@@ -74,8 +74,9 @@ A long conversation costs more with every step: each request reads the whole con
   agent's processes are stopped, read while its pane's terminal is the one its agent was seen in: when another terminal
   has taken the pane's id over, nothing is stopped and nothing happens. Every one of those processes must have ended
   before anything new starts; one that does not end fails the task (`Could not stop the agent for a fresh session`).
-  The start itself looks again before each step that types or starts something in the pane: when the pane has become
-  another terminal's meanwhile, nothing is typed there and the task fails with its old conversation back.
+  The start itself looks again before each step that types or starts something in the pane, and the note goes only to
+  an agent herdr shows in that same terminal: when the pane has become another terminal's meanwhile, nothing is typed
+  there and the task fails with its old conversation back.
   **What this cannot close**: herdr addresses a pane only by its id (no request takes a terminal), and it hands a
   closed pane's id to the next pane opened in its space. Between the board's last look and the step itself there is
   still the time of one call to herdr. Every other start in the same pane (a retry, a fallback agent) has the same gap.
@@ -85,7 +86,8 @@ A long conversation costs more with every step: each request reads the whole con
   waits for you.
   The note is kept beside the task, `handover-<n>.md` in its folder.
 - **The count**: `limit.tokens` counts again from zero for the new session. `limit.total` never does: it counts every
-  session together. The tokens of the session that was stopped all count, also what it wrote in its last seconds.
+  session together, and unlike `limit.tokens` it is a hard cap: it is counted every 15 seconds while an agent or a
+  reviewer works, and past it the one at work is stopped at once, mid-turn, its work kept. The tokens of the session that was stopped all count, also what it wrote in its last seconds.
 - **How many**: at most `limit.handovers` (2 by default) since you last carried on after a limit. Then near the limit
   nothing more happens: at the limit the task stops and waits for you under "needs you", as below, with the count in
   its line (`stopped at 5m tokens after 2 fresh sessions`). Your word (a reply, "continue", "take it as it is") gives

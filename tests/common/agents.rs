@@ -26,6 +26,8 @@ pub fn agent(f: &F, verb: &str, arg2: &str, argv: &[String], flag: &dyn Fn(&str)
             // A pane where an agent runs, and `noShell`: that many starts find the pane's shell still starting. herdr sees
             // no shell in it either way and types nothing (herdr 0.9.5).
             let busy = format!("agent target pane {} is not an available shell", st["panes"][pi].s("pane_id"));
+            // `swapOnStart`: the agent herdr shows in that pane from this start on is in that terminal
+            if let Some(term) = st.as_object_mut().unwrap().remove("swapOnStart") { st["panes"][pi]["agentTerm"] = term; }
             if st["panes"][pi].at("agent").is_object() { return fail("agent_pane_busy", &busy); }
             if st.i("noShell") > 0 { st["noShell"] = json!(st.i("noShell") - 1); return fail("agent_pane_busy", &busy); }
             let kind = flag("--kind").unwrap_or_default();

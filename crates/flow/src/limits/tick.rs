@@ -1,9 +1,9 @@
 //! The limits' own pass, run by whoever ticks (the keeper, or an open board): a run that has taken its `limit.time` is
 //! stopped, a task a limit stopped carries on by itself once its limit was raised, and the tokens of a running agent
 //! are counted for the panel. `limit.tokens` itself is only acted on at the end of a turn; near it, a working agent is
-//! started afresh (limits/fresh.rs).
+//! started afresh (limits/fresh.rs). `limit.total` stops it here, mid-turn.
 use super::fresh::due;
-use super::reached::{lifted, stop_at, StopHow};
+use super::reached::{lifted, stop_at, which, StopHow};
 use super::run::{limit_said, ran_for, stopped_at_limit};
 use super::spent::count;
 use crate::json::*;
@@ -39,9 +39,12 @@ pub fn limits_tick(rows: &[Obj], now: i64, carry_on: Option<&dyn Fn(&str)>) {
             let used = ran_for(r, now);
             if used >= ms(&time) { stop_at(&id, "time", &time, used as f64, StopHow { role: role.into(), ..Default::default() }); continue; }
         }
-        if tokens != NONE && !within(COUNTED_AT.lock().unwrap().get(&id).copied(), now, COUNT) {
+        if (tokens != NONE || setting_text("limit.total", Some(r)) != NONE) && !within(COUNTED_AT.lock().unwrap().get(&id).copied(), now, COUNT) {
             COUNTED_AT.lock().unwrap().insert(id.clone(), now);
             let t = count(&id, role, 300);
+            // Past `limit.total` the agent or the reviewer is stopped at once, mid-turn: every session together is
+            // the hard cap.
+            if let Some((_, total, used)) = t.as_ref().and_then(which).filter(|w| w.0 == "total" && at_work) { stop_at(&id, "total", &total, used, StopHow { role: role.into(), ..Default::default() }); continue; }
             // Near its limit, mid-turn: its agent is started afresh, by a runner of its own (limits/fresh.rs).
             if role == "agent" && at_work && t.as_ref().and_then(due).is_some() { spawn_claimed("fresh", &id, &[]); }
         }
