@@ -76,6 +76,10 @@ A long conversation costs more with every step: each request reads the whole con
   before anything new starts; one that does not end fails the task (`Could not stop the agent for a fresh session`).
   The start itself looks again before each step that types or starts something in the pane: when the pane has become
   another terminal's meanwhile, nothing is typed there and the task fails with its old conversation back.
+  **What this cannot close**: herdr addresses a pane only by its id (no request takes a terminal), and it hands a
+  closed pane's id to the next pane opened in its space. Between the board's last look and the step itself there is
+  still the time of one call to herdr. Every other start in the same pane (a retry, a fallback agent) has the same gap.
+  Closing it needs herdr to refuse a step when the pane's terminal is not the one named.
 - **Past `limit.total`**: the stopped agent's conversation is read to its end before the fresh session starts. When
   what it wrote last took the task past `limit.total`, no fresh session is started: the task stops at its total and
   waits for you.
