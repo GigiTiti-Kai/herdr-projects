@@ -87,9 +87,13 @@ pub fn pending_sent(t: &Task, a: Option<&Value>) -> bool {
 /// Type a prompt into an agent. Returns the mark to look again with (None when herdr said nothing of the agent before).
 /// Fails with what herdr answers when nothing was typed (agent_blocked, agent_not_ready, anything unexpected).
 /// A text too long to hand over in one go is written to a file, and a line naming it is typed instead (hand_limits.rs).
-pub fn hand(api: &Herdr, pane: &str, text: &str) -> Result<Option<Value>, HerdrError> {
+pub fn hand(api: &Herdr, pane: &str, text: &str) -> Result<Option<Value>, HerdrError> { hand_as(api, pane, text, None) }
+/// The same, only to the agent in terminal `expect` (a fresh session's note, limits/fresh.rs): an agent herdr shows in
+/// another terminal, or none it can place, gets nothing.
+pub fn hand_as(api: &Herdr, pane: &str, text: &str, expect: Option<&str>) -> Result<Option<Value>, HerdrError> {
     let typed = hand_over(text).map_err(|e| HerdrError { code: "failed".into(), message: e.msg })?;
     let a = api.agent_get(pane).ok().flatten();
+    if let Some(term) = expect { if a.as_ref().map(|a| a.s("terminal_id")) != Some(term) { return Err(HerdrError { code: "failed".into(), message: "its pane is another terminal's now".into() }); } }
     if let Err(e) = api.agent_prompt(pane, &typed) { if !["agent_prompt_stalled", "timeout"].contains(&e.code.as_str()) { return Err(e); } } // these do not prove nothing was sent; never send twice
     Ok(mark_of(a.as_ref()))
 }

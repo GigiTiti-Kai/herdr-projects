@@ -1,9 +1,9 @@
 //! A limit is reached: the agent is stopped, its work is kept as it is, nothing is merged, and the task waits for you
 //! under "needs you" with one plain line (`stopped at its 2h limit`, `stopped at 2m tokens`). The stop is the board's
-//! own stop (the stage is "stopped"), marked with what stopped it: `limitStop: { what, limit, role, used, at }`. From
+//! own stop (the stage is "stopped"), marked with what stopped it: `limitStop: { what, limit, role, used, at, freshSessions }`. From
 //! there the task only moves when somebody says so: a reply or "continue", "take it as it is", or a higher limit,
 //! which the tick sees and carries on with by itself.
-use super::run::{limit_said, stop_line, stopped_at_limit, used_of};
+use super::run::{limit_said, stop_line, stopped_at_limit, total_of, used_of};
 use super::spent::count;
 use crate::clock::now;
 use crate::json::*;
@@ -19,16 +19,36 @@ pub fn stop_at(id: &str, what: &str, limit: &str, used: f64, how: StopHow) -> Op
     let role = if how.role.is_empty() { "agent".to_string() } else { how.role.clone() };
     count(id, &role, 2000); // what it used up to here, read while the task still names its conversation
     let _ = crate::actions::talk::board_stop(id);
-    let (what, limit) = (what.to_string(), limit.to_string());
+    // A stop at the tokens is the one at `limit.total` when that is the one reached.
+    let (what, limit, used) = match get(id).as_ref().and_then(which) { Some(w) if what == "tokens" => w, _ => (what.to_string(), limit.to_string(), used) };
+    let fresh = get(id).map(|t| t.i("freshSessions")).unwrap_or(0);
     let t = update_wait(id, 10000, move |t| {
         if t.s("stage") != "stopped" { return Ok(Change::Keep); }
-        let mut ls = obj(json!({ "what": what, "limit": limit, "role": role, "used": used, "at": now() }));
-        if how.review { ls.put("review", true); }
-        if how.ready { ls.put("ready", true); }
-        if !how.done.is_empty() { ls.put("done", how.done.clone()); }
-        t.put("limitStop", ls);
-        t.put("msg", stop_line(&what, &limit));
-        t.put("runCarry", Value::Null);
+        mark(t, &what, &limit, &role, used, &how, fresh);
+        Ok(Change::Write)
+    }).ok();
+    if let Some(t) = &t { crate::flow::sidebar::tell_sidebar(t); }
+    t
+}
+/// The stop's mark: what stopped it, and the row's line.
+fn mark(t: &mut Task, what: &str, limit: &str, role: &str, used: f64, how: &StopHow, fresh: i64) {
+    let mut ls = obj(json!({ "what": what, "limit": limit, "role": role, "used": used, "at": now() }));
+    if how.review { ls.put("review", true); }
+    if how.ready { ls.put("ready", true); }
+    if !how.done.is_empty() { ls.put("done", how.done.clone()); }
+    if fresh > 0 && what != "time" { ls.put("freshSessions", fresh); }
+    t.put("limitStop", ls);
+    t.put("msg", format!("{}{}", stop_line(what, limit), if fresh > 0 && what != "time" { format!(" after {fresh} fresh session{}", if fresh == 1 { "" } else { "s" }) } else { String::new() }));
+    t.put("runCarry", Value::Null);
+}
+/// The same stop for a task whose agent the caller has ended already (limits/fresh.rs: the agent stopped for a fresh
+/// session, and its last tokens took the task past `limit.total`). The runner that calls it is not stopped with it.
+pub fn stopped_here(id: &str, what: &str, limit: &str, used: f64) -> Option<Task> {
+    let fresh = get(id).map(|t| t.i("freshSessions")).unwrap_or(0);
+    let t = update_wait(id, 10000, |t| {
+        t.put("stage", "stopped"); t.put("stoppedAt", now()); t.put("turnOpen", false);
+        for k in ["expectedWake", "watch", "mergeIntent", "waiting"] { t.put(k, Value::Null); }
+        mark(t, what, limit, "agent", used, &StopHow::default(), fresh);
         Ok(Change::Write)
     }).ok();
     if let Some(t) = &t { crate::flow::sidebar::tell_sidebar(t); }
@@ -40,12 +60,16 @@ pub fn tokens_over(id: &str, role: &str) -> Option<(String, f64)> {
     over_now(t.as_ref()?)
 }
 /// The same of a task as it stands, with nothing read: asked before anything merges by itself.
-pub fn over_now(t: &Task) -> Option<(String, f64)> {
+pub fn over_now(t: &Task) -> Option<(String, f64)> { which(t).map(|(_, limit, used)| (limit, used)) }
+/// Which token limit the task has reached, `limit.total` first (carrying on after it gives both), then `limit.tokens`:
+/// (what, limit, used).
+pub fn which(t: &Task) -> Option<(String, String, f64)> {
     if !limit_said(t) { return None; }
-    let limit = setting_text("limit.tokens", Some(t));
-    if limit == NONE { return None; }
-    let used = used_of(t);
-    (used >= tokens_of(&limit) as f64).then_some((limit, used))
+    for (what, used) in [("total", total_of(t)), ("tokens", used_of(t))] {
+        let limit = setting_text(&format!("limit.{what}"), Some(t));
+        if limit != NONE && used >= tokens_of(&limit) as f64 { return Some((what.to_string(), limit, used)); }
+    }
+    None
 }
 /// Is a task that a limit stopped under that limit again, as the settings stand now? (It was raised, or taken away.)
 pub fn lifted(t: &Task) -> bool {
@@ -53,5 +77,5 @@ pub fn lifted(t: &Task) -> bool {
     let ls = t.at("limitStop");
     let limit = setting_text(&format!("limit.{}", ls.s("what")), Some(t));
     if limit == NONE { return true; }
-    if ls.s("what") == "time" { ms(&limit) as f64 > ls.f("used") } else { tokens_of(&limit) as f64 > used_of(t) }
+    match ls.s("what") { "time" => ms(&limit) as f64 > ls.f("used"), "total" => tokens_of(&limit) as f64 > total_of(t), _ => tokens_of(&limit) as f64 > used_of(t) }
 }

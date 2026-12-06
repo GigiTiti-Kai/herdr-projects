@@ -13,7 +13,7 @@ use crate::store::files::{board_env, data_dir, marker_alive, bin};
 use crate::store::inbox::queue_text;
 use crate::store::retries::waiting_of;
 use crate::store::tasks::{get, one_line, update_wait, Change, Task};
-use crate::submit::{hand, note_sent};
+use crate::submit::note_sent;
 use crate::util::shq;
 use std::path::PathBuf;
 
@@ -21,7 +21,7 @@ use std::path::PathBuf;
 /// `first`: the text is all a freshly started program is given.
 pub fn deliver(t: &Task, text: &str, wake: Option<Value>, first: bool) -> Res<&'static str> {
     crate::land::park::refuse_foreign(&get(t.s("id")).unwrap_or_else(|| t.clone()))?; // a parked task: only into its own conversation
-    match hand(&h(t), t.at("link").s("pane"), text) {
+    match crate::submit::hand_as(&h(t), t.at("link").s("pane"), text, t.so("freshTerm")) {
         Ok(mark) => { note_sent(t.s("id"), mark, text, first); Ok("sent") }
         Err(e) if e.code == "agent_blocked" || e.code == "agent_not_ready" => {
             let extra = wake.map(|w| obj(json!({ "wake": w }))).unwrap_or_default();
