@@ -56,10 +56,11 @@ pub fn fresh_session(id: &str, g: &mut Guard, findings: &str, also: impl FnOnce(
     if api.pane_get(&pane).is_none() { return Ok(false); }
     let Ok(a) = api.agent_get(&pane) else { return Ok(false) }; // herdr cannot say: nothing is stopped on a guess
     let Some((term, pids)) = owned_pids(&t, &api, &pane, a.as_ref()) else { return Ok(false) };
+    if a.is_none() && !pids.is_empty() { return Ok(false); } // something runs there that herdr does not call its agent: left alone
     g.check()?; // a turn that ended meanwhile goes to the finish line, and nothing is stopped
     // Every process it had must have ended (also one herdr no longer counts as the agent): until then it may still
     // write to its conversation, and nothing new is started.
-    if a.is_some() && !api.pids_quit(&pane, &pids, crate::finish::shared::ms("HERDR_PROJECTS_QUIT_MS", 6000)) {
+    if !pids.is_empty() && !api.pids_quit(&pane, &pids, crate::finish::shared::ms("HERDR_PROJECTS_QUIT_MS", 6000)) {
         fail(&mut Guard::free(id), failure("agent", "Could not stop the agent for a fresh session", &format!("The task came near its token limit ({limit}), and the board stopped its agent to start it afresh, but not every process of it ended: no fresh session was started."), "Look at its pane, then retry or reply to it."), FailHow::default())?;
         return Ok(true);
     }
@@ -101,7 +102,7 @@ pub(crate) fn owned_pids(t: &Task, api: &crate::herdr::Herdr, pane: &str, a: Opt
     let (named, there) = (t.at("link").t("agent"), a.map(|a| a.t("name")).unwrap_or_default());
     if !(named.is_empty() || there.is_empty() || named == there) { return None; }
     let term = own_terminal(t, api, pane)?;
-    let pids = if a.is_some() { api.front_pids(pane)? } else { vec![] };
+    let pids = api.front_pids(pane)?; // also while herdr does not show the agent: what runs in its terminal is its own
     (own_terminal(t, api, pane)? == term).then_some((term, pids))
 }
 /// Where it stood in the turn it was stopped in, from its saved conversation: its own words of that turn and its

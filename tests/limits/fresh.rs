@@ -248,8 +248,9 @@ fn past_limit_total_it_is_marked_stopped_only_once_its_own_processes_ended_and_a
     spends(&w, &id, 1, 410000);
     let pane = task(&id).at("link").t("pane");
     let set = |k: &str, v: Value| w.patch(|s| { for x in s["panes"].as_array_mut().unwrap() { if x.s("pane_id") == pane { if v.is_null() { x.as_object_mut().unwrap().remove(k); } else { x[k] = v.clone(); } } } });
-    // a process of it that does not end: nothing is marked, and the next pass tries again
-    set("frontPid", json!(77)); w.patch(|s| { for x in s["panes"].as_array_mut().unwrap() { if x.s("pane_id") == pane { x["agent"]["pid"] = json!(77); } } });
+    // herdr does not show the agent for a moment, and a process of it still runs and does not end: nothing is marked,
+    // and the next pass tries again
+    set("frontPid", json!(77)); set("agent", Value::Null);
     tick(&w, 1);
     assert_eq!(settle(&id).s("stage"), "working");
     set("frontPid", Value::Null);
