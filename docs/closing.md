@@ -28,8 +28,9 @@ does meanwhile, and its line says what it waits for (`Closeout not through yet: 
   archiving keeps everything, and restoring it brings the row back.
 - **What cannot be proved closes nothing.** Each step of the closeout is proved apart, as for the board's own closeout:
   its save accepted, its own `safe to Exit`, its process ended, its shell at its prompt. When one cannot be proved the
-  task says so (`closeout 未確認: …`), nothing more is typed, it is not archived, and the close is over: `Ctrl+A` on it
-  again closes it again from where it stood (nothing typed twice), or archive it at once.
+  task says so (`closeout 未確認: …`), nothing more is typed, it is not archived, and the close is over (below). An
+  error from herdr while it typed proves nothing either way: whether it went in is not known, and it is never typed
+  again.
 - **An agent that closed itself out already** (its own `session-close` in its last turn) saves nothing new when asked
   again. A save Agent Memory accepted during that last turn counts, so it is not held for want of a new one.
 - **No agent in its pane** (it exited by itself): nothing is typed, and the clean-up goes on. A command still running at
@@ -39,7 +40,11 @@ does meanwhile, and its line says what it waits for (`Closeout not through yet: 
 
 `Ctrl+A` again on a task that is closing asks first: `Archive APP-24 "Rename the log folder" now, without waiting for
 its closeout?` `y` archives it at once, as `Ctrl+A` always did: its space closes with whatever runs in it, and its
-worktree stays. From the shell: `herdr-projects archive <id> --now`. A held closeout is archived the same way.
+worktree stays. From the shell: `herdr-projects archive <id> --now`.
+
+On a close that was held, `Ctrl+A` asks `APP-24 "Rename the log folder" was not closed. Archive it now?`: `y` archives
+it at once, `n` closes it again from where it stood (nothing typed twice, and no new wait: what it waited for before is
+held at once). From the shell: `herdr-projects close <id>` again, or `archive <id>`.
 
 On any other task `Ctrl+A` archives at once, as before: one that is not done, one with no pane of its own (or a pane
 herdr does not show open), one whose agent herdr cannot place (a dialog, status unknown), another machine's task, and in

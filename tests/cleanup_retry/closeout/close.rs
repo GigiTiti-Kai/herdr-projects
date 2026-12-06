@@ -175,3 +175,16 @@ fn words_left_in_its_box_hold_it_before_anything_is_typed_and_once_cleared_it_cl
     assert_eq!(closeouts(&w, &t), 2);
     set_fake(None);
 }
+
+#[test]
+fn an_agent_proved_gone_before_whose_pane_has_closed_since_is_cleaned_up_and_archived() {
+    let w = world();
+    let t = done(&w, 69, SAFE, true);
+    update(t.s("id"), |c| { c.put("closeout", json!({ "phase": "agent_exited", "terminal": "term_x", "exitedAt": sw::clock::now() })); Ok(Change::Write) }).unwrap();
+    let pane = t.at("link").t("pane");
+    w.patch(|s| { s["panes"].as_array_mut().unwrap().retain(|p| p.s("pane_id") != pane); });
+    close(t.s("id")).unwrap();
+    passes(&w, t.s("id"));
+    let c = task(t.s("id"));
+    assert!(c.b("archivedAt") && !Path::new(t.s("worktree")).exists(), "{}", c.s("msg"));
+}

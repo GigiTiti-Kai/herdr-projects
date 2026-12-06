@@ -29,4 +29,6 @@ fn as_plain_text_a_codex_placeholder_is_words_and_a_framed_box_is_as_before() {
     // a rule typed in a draft is indented, never the box's own end
     assert_ne!(draft("────\n❯ \n  ────\n────"), Some(String::new()));
     assert_eq!(draft("no box at all"), None);
+    // a box with its own background and nothing under its mark: its end was found too soon, never taken for empty
+    assert_ne!(draft("\x1b[48;5;236m›\x1b[0m\x1b[48;5;236m   \x1b[0m\n  status"), Some(String::new()));
 }

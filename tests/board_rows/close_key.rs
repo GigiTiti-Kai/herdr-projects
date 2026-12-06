@@ -55,6 +55,28 @@ fn a_row_whose_pane_is_gone_or_whose_agent_herdr_cannot_place_is_archived_at_onc
     for id in [&gone, &unknown] {
         s.s.sel = id.clone(); s.load(); s.press(&["ctrl+a"]);
         let c = task(id);
-        assert!(c.b("archivedAt") && !c.b("closeNow"), "{id}: {} / {}", c.s("msg"), s.s.msg);
+        assert!(c.b("archivedAt") && std::path::Path::new(c.s("worktree")).exists(), "{id}: archived at once, its worktree kept: {} / {}", c.s("msg"), s.s.msg);
     }
+}
+
+#[test]
+fn on_a_close_that_was_held_the_archive_key_asks_to_archive_it_now_or_close_it_again() {
+    let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never", "workspace.cleanup": false }), ..Default::default() });
+    w.script(json!({ "worker": [{ "files": { "f.txt": "v1\n" }, "commit": "v1", "note": "Merged.\n\n## Waiting for the human\nnone\n" }] }));
+    let id = to_approval(&w, "Ship it");
+    sw::actions::finish_line::approve(&id, None, false).unwrap();
+    let t = settle(&id);
+    let pane = t.at("link").t("pane");
+    set_status(&w, &pane, "idle");
+    // words left unsent in its box: held before anything is typed
+    w.patch(|st| { let p = st["panes"].as_array_mut().unwrap().iter_mut().find(|p| p.s("pane_id") == pane).unwrap(); p["agent"]["session"] = json!(t.s("session")); p["agent"]["screen"] = json!("Done.\n────\n❯ half a thought\n────"); });
+    let mut s = open(&w.root, 40);
+    s.s.sel = id.clone(); s.load(); s.press(&["ctrl+a"]);
+    assert!(sw::land::closeout::was_held(&task(&id)) && !task(&id).b("archivedAt"), "{}", task(&id).s("msg"));
+    assert!(s.s.msg.contains("was not closed"), "{}", s.s.msg);
+    s.load(); s.press(&["ctrl+a"]);
+    assert_eq!(s.s.ask.as_ref().map(|a| a.q.clone()).as_deref(), Some("PRJ-1 \"Ship it\" was not closed. Archive it now?"));
+    s.press(&["y"]);
+    assert!(task(&id).b("archivedAt") && std::path::Path::new(t.s("worktree")).exists());
+    assert_eq!(prompts(&w, &pane).len(), 0, "nothing was typed");
 }

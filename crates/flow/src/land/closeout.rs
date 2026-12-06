@@ -40,7 +40,7 @@ pub fn on(t: Option<&Task>) -> bool { setting("workspace.closeout", t) == json!(
 pub fn held(why: impl std::fmt::Display) -> Gate { Gate::Held(format!("{HELD}: {why}. Nothing more was typed")) }
 /// How a held closeout's line starts, kept with the task (`kept`) once it was held.
 pub const HELD: &str = "closeout 未確認";
-pub fn was_held(t: &Task) -> bool { t.arr("kept").iter().any(|k| k.as_str().is_some_and(|k| k.starts_with(HELD))) }
+pub fn was_held(t: &Obj) -> bool { t.arr("kept").iter().any(|k| k.as_str().is_some_and(|k| k.starts_with(HELD))) }
 
 /// The agent a closeout is for, as its owner knows it. `tip`: its branch; `work`: its worktree's own HEAD and what is
 /// changed in it. `terminal`: the terminal its agent was started in ("" when not
@@ -99,7 +99,9 @@ pub fn step(w: &Who, rec: &Value, save: &dyn Fn(Value, bool) -> bool) -> Gate {
         if !save(json!({ "phase": "sending", "sentAt": sent, "saveFrom": from, "events": w.events, "session": w.session, "terminal": live_term, "tip": w.tip, "work": w.work, "cwd": w.cwd.display().to_string() }), true) { return wait("its record could not be written, so nothing was typed"); }
         return match type_in(w, &live_term, pane, &text, save) {
             Ok(_) => { save(json!({ "phase": "checkpointing" }), false); Gate::Wait("Closeout sent: waiting for Agent Memory to accept it".into()) }
-            Err(e) => { save(json!({ "phase": "", "failed": e.clone() }), false); held(format!("nothing was typed: {e}")) }
+            Err((e, false)) => { save(json!({ "phase": "", "failed": e.clone() }), false); held(format!("nothing was typed: {e}")) }
+            Err((e, true)) => held(format!("whether the closeout went in is not known (herdr: {e})")), // its record stays `sending`
+
         };
     }
     // New input since it was sent: what any save proves is out of date, and nothing more is typed.
@@ -121,7 +123,11 @@ pub fn step(w: &Who, rec: &Value, save: &dyn Fn(Value, bool) -> bool) -> Gate {
     if let Some(g) = draft() { return g; }
     let pids = match api.front_pids(pane) { Some(p) if !p.is_empty() => p, _ => return wait("herdr does not say which process is its agent") };
     if !save(json!({ "phase": "exiting", "exitAt": now(), "job": job, "pids": pids }), false) { return wait("its record could not be written, so /exit was not typed"); }
-    if let Err(e) = type_in(w, &rec.t("terminal"), pane, EXIT, save) { save(json!({ "phase": "saved" }), false); return held(format!("/exit was not typed: {e}")); }
+    match type_in(w, &rec.t("terminal"), pane, EXIT, save) {
+        Err((e, false)) => { save(json!({ "phase": "saved" }), false); return held(format!("/exit was not typed: {e}")); }
+        Err((e, true)) => return held(format!("whether /exit went in is not known (herdr: {e})")), // its record stays `exiting`
+        Ok(_) => {}
+    }
     save(json!({ "phase": "closing" }), false);
     Gate::Wait("Closeout saved: its agent was told to exit".into())
 }
@@ -164,15 +170,17 @@ fn is_exit(asked: &str) -> bool {
     asked.trim() == EXIT || (asked.trim_start().starts_with("<command-name>/exit</command-name>") && rest.trim().is_empty())
 }
 /// The last look right before anything is typed: its screen first, then herdr's answer the text goes in on: the same
-/// session and terminal, at rest, nothing waiting unsent in its input box. Err: why nothing was typed.
-fn type_in(w: &Who, term: &str, pane: &str, text: &str, save: &dyn Fn(Value, bool) -> bool) -> Result<(), String> {
+/// session and terminal, at rest, nothing waiting unsent in its input box. Err: why, and whether it was handed to herdr
+/// (then whether it went in is not known: an error from herdr does not prove nothing went in).
+fn type_in(w: &Who, term: &str, pane: &str, text: &str, save: &dyn Fn(Value, bool) -> bool) -> Result<(), (String, bool)> {
+    let no = |why: String| Err((why, false));
     let screen = w.api.agent_screen(pane).unwrap_or_default();
-    let a = match w.api.agent_get(pane) { Ok(Some(a)) => a, Ok(None) => return Err("its agent left its pane".into()), Err(e) => return Err(format!("herdr did not answer ({})", e.code)) };
-    if a.at("agent_session").t("value") != w.session || a.t("terminal_id") != term || term.is_empty() { return Err("another session or terminal came into its pane right before".into()); }
-    if !["idle", "done"].contains(&a.s("agent_status")) { return Err(format!("its agent is {} right before", a.s("agent_status"))); }
-    match draft(&screen) { Some(d) if d.is_empty() => {} Some(_) => return Err("words wait unsent in its input box".into()), None => return Err("its input box cannot be read".into()) }
-    if !save(json!({}), false) { return Err("its record is no longer this look's (another look took it over)".into()); } // last, right before it goes in
-    match w.api.agent_prompt(pane, text) { Ok(_) => Ok(()), Err(e) if ["agent_prompt_stalled", "timeout"].contains(&e.code.as_str()) => Ok(()), Err(e) => Err(e.message) } // these do not prove nothing went in: never typed twice
+    let a = match w.api.agent_get(pane) { Ok(Some(a)) => a, Ok(None) => return no("its agent left its pane".into()), Err(e) => return no(format!("herdr did not answer ({})", e.code)) };
+    if a.at("agent_session").t("value") != w.session || a.t("terminal_id") != term || term.is_empty() { return no("another session or terminal came into its pane right before".into()); }
+    if !["idle", "done"].contains(&a.s("agent_status")) { return no(format!("its agent is {} right before", a.s("agent_status"))); }
+    match draft(&screen) { Some(d) if d.is_empty() => {} Some(_) => return no("words wait unsent in its input box".into()), None => return no("its input box cannot be read".into()) }
+    if !save(json!({}), false) { return no("its record is no longer this look's (another look took it over)".into()); } // last, right before it goes in
+    match w.api.agent_prompt(pane, text) { Ok(_) => Ok(()), Err(e) if ["agent_prompt_stalled", "timeout"].contains(&e.code.as_str()) => Ok(()), Err(e) => Err((e.message, true)) } // these do not prove nothing went in: never typed twice
 }
 /// Its reply says it may exit: its own last line is `safe to Exit`, as is, at the line's start (not indented, quoted or
 /// in a list: an example is no decision), said once, and nothing in it takes that back (`unsafe`, `not safe`, an Exit
@@ -245,8 +253,8 @@ pub fn gate(t: &Task) -> Gate {
     let asked = crate::actions::close::closing(t); // a close you asked for: whatever the setting says
     if !(on(Some(t)) || asked) || !t.at("link").b("pane") { return Gate::Go; }
     let id = t.s("id");
-    // With no agent in its pane before anything went in (or no such pane any more), there is no one to close out: the
-    // clean-up looks at its space.
+    // With no agent in its pane before anything went in, or its pane gone before anything went in or after its agent was
+    // proved gone, there is no one to close out: the clean-up looks at its space.
     let phase = t.at("closeout").s("phase");
     if asked && phase.is_empty() && matches!(h(t).agent_get(t.at("link").s("pane")), Ok(None)) { return Gate::Go; }
     if asked && (phase.is_empty() || phase == "agent_exited") && pane_gone(&h(t), t.at("link").s("pane")) == Some(true) { return Gate::Go; }

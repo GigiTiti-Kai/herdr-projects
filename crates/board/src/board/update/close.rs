@@ -18,7 +18,7 @@ use crate::json::*;
 pub fn closes(r: &Obj) -> bool {
     let live = r.at("live");
     let placed = !live.b("agent") || ["idle", "done", "working"].contains(&live.s("status"));
-    !r.b("archivedAt") && !r.b("host") && r.s("stage") == "done" && r.at("link").b("pane") && live.b("pane") && placed && crate::flow::task::is_agent_task(r) && !closing(r)
+    !r.b("archivedAt") && !r.b("host") && r.s("stage") == "done" && r.at("link").b("pane") && live.b("pane") && placed && crate::flow::task::is_agent_task(r) && !closing(r) && !crate::land::closeout::was_held(r)
 }
 pub fn key(s: &mut State, r: &Obj, fx: &mut Vec<Effect>) {
     let (id, n) = (r.t("id"), name(s, r));
@@ -26,6 +26,13 @@ pub fn key(s: &mut State, r: &Obj, fx: &mut Vec<Effect>) {
         let said = format!("Archived {n} at once. {} shows it.", key_name("archiveView"));
         let detail = "Its space closes now, with whatever runs in it, without waiting for its agent to save its record; its worktree stays.".to_string();
         return confirm(s, format!("Archive {n} now, without waiting for its closeout?"), Job::ArchiveNow { id, said }, Valid::Always, vec![("sayYes", "archive it now".into()), ("sayNo", "let it close".into())], detail, false);
+    }
+    // Held (closeout 未確認): archive it now, or close it again from where it stood (nothing typed twice).
+    if !r.b("host") && r.s("stage") == "done" && crate::land::closeout::was_held(r) {
+        let said = format!("Archived {n} at once. {} shows it.", key_name("archiveView"));
+        let why = r.arr("kept").first().map(text).unwrap_or_default();
+        s.ask = Some(crate::board::state::Ask { q: format!("{n} was not closed. Archive it now?"), yes: Job::ArchiveNow { id: id.clone(), said }, no: Some(Job::Close { id, name: n }), valid: Valid::Always, keys: vec![("sayYes", "archive it now".into()), ("sayNo", "close it again".into())], detail: why, danger: false, nudge: false });
+        return;
     }
     if !closes(r) { return archive_selected(s, r, fx); }
     s.full = false;
