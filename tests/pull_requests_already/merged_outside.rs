@@ -148,9 +148,12 @@ fn a_repo_whose_refs_are_no_files_takes_no_head_lock_so_its_worktree_is_kept() {
     let id = w.add("Reftable");
     delegate(&id);
     let t = settle(&id);
-    git(&w.root, &["config", "extensions.refStorage", "reftable"]);
+    // as a reftable repo says so to git: a git that reads it says "reftable", one before 2.45 refuses the repo
+    git(&w.root, &["config", "core.repositoryformatversion", "1"]); git(&w.root, &["config", "extensions.refStorage", "reftable"]);
     let held = sw::land::head_lock::hold(Path::new(t.s("worktree")));
-    let _ = std::process::Command::new("git").current_dir(&w.root).args(["config", "--unset", "extensions.refStorage"]).status();
+    let config = w.root.join(".git").join("config");
+    let text = std::fs::read_to_string(&config).unwrap().replace("\trefStorage = reftable\n", "").replace("repositoryformatversion = 1", "repositoryformatversion = 0");
+    std::fs::write(&config, text).unwrap();
     assert!(held.is_none());
 }
 
