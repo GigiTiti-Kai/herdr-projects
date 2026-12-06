@@ -160,6 +160,20 @@ fn a_remote_tracking_main_no_fetch_wrote_is_not_taken_for_main() {
 }
 
 #[test]
+fn work_on_main_when_the_remotes_own_default_is_another_branch_stays_on_the_wrong_branch() {
+    // no origin/HEAD here and a start from your checkout: "main" would be a guess, and the remote's default is trunk
+    let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never", "workspace.from": "here" }), ..Default::default() });
+    let bare = w.base.join("origin.git");
+    git(&w.root, &["push", "-q", "origin", "main:trunk"]);
+    git(&bare, &["symbolic-ref", "HEAD", "refs/heads/trunk"]);
+    let _ = std::process::Command::new("git").current_dir(&w.root).args(["update-ref", "-d", "refs/remotes/origin/HEAD"]).status();
+    w.script(json!({ "worker": [landed_itself(json!([]))] }));
+    let id = w.add("Trunk");
+    delegate(&id);
+    wrong_branch(&settle(&id));
+}
+
+#[test]
 fn landed_work_whose_main_cannot_be_fetched_stays_on_the_wrong_branch() {
     let w = pr_world();
     w.script(json!({ "worker": [landed_itself(json!([["remote", "set-url", "origin", "/nowhere/origin.git"]]))] }));
