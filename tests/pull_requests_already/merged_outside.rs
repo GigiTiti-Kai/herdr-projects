@@ -202,7 +202,7 @@ fn work_on_main_of_a_task_started_from_develop_before_from_named_was_saved_stays
 }
 
 /// A task started from master before `fromNamed` was saved, in a repo whose remote default is trunk; its work is pushed
-/// to `onto` only.
+/// to `onto` only. Whichever it is on, the task cannot tell where it lands.
 fn legacy_master(onto: &str) -> (World, String) {
     let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never", "workspace.from": "master" }), ..Default::default() });
     for b in ["master", "trunk"] { git(&w.root, &["push", "-q", "origin", &format!("main:{b}")]); }
@@ -224,11 +224,10 @@ fn a_task_started_from_master_before_from_named_was_saved_is_not_done_on_the_rem
 }
 
 #[test]
-fn a_task_started_from_master_before_from_named_was_saved_is_done_on_master() {
-    let (w, id) = legacy_master("master");
-    let t = settle(&id);
-    assert_eq!(t.s("stage"), "done", "{}", t.s("msg"));
-    assert_eq!(t.s("mergeCommit"), git(&w.root, &["ls-remote", "origin", "refs/heads/master"]).split('\t').next().unwrap());
+fn a_task_started_from_master_before_from_named_was_saved_cannot_tell_and_stays_on_the_wrong_branch() {
+    // its origin/master may have been a guess or a name, and today's workspace.from may not be what it started with
+    let (_w, id) = legacy_master("master");
+    wrong_branch(&settle(&id));
 }
 
 #[test]
