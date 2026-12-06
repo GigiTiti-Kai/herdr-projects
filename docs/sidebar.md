@@ -49,7 +49,8 @@ From the one list of status words (`crates/core/src/status_words.rs`):
 | finished, but its branch cannot be brought up to date | `behind main` |
 | waits for you, with no kind (a reviewer's dialog, stopped without a summary) | `needs you` |
 | stopped, put back | `to do` |
-| done, while its space is still open | `done` |
+| done, leaving you nothing, while its pane is still open and its agent at rest ([ready to close](ready-to-close.md)) | `ready to close` |
+| done, while its space is still open otherwise (its agent at work in it) | `done` |
 
 - Somebody is named only while somebody is on it. A waiting task says what it waits for.
 - Then the review round and pull request as the row writes them (`R#1 PR#113`), the task's tags (`[chat]`,

@@ -19,6 +19,13 @@ fn the_section_is_read_in_the_shapes_agents_write_it() {
     for none in ["Waiting for the human:\nnone\n", "## Waiting for the human\n- None.\n", "## Waiting for the human\nなし\n", "## Waiting for the human\n- 特になし。\n", "## Waiting for the human\n"] {
         assert_eq!(items(none), Some(vec![]), "{none}");
     }
+    // A none with a note in brackets on why is none; a bracket with a but or an ask in it, or words after it, are items.
+    for none in ["## Waiting for the human\nnone（受容リスクの記録は decisions/x.md に残した）\n", "## Waiting for the human\n- None (recorded in the PR).\n", "## Waiting for the human\nなし（記録済み）。\n", "## Waiting for the human\nnone (button colours were checked)\n", "## Waiting for the human\nなし（対応不要）\n", "## Waiting for the human\nnone (no need to act)\n", "## Waiting for the human\nnone (only docs changed)\n"] {
+        assert_eq!(items(none), Some(vec![]), "{none}");
+    }
+    for item in ["## Waiting for the human\nnone (but restart the board)\n", "## Waiting for the human\n- None (x), but turn on X\n", "## Waiting for the human\n- なし（但し本番は要承認）\n", "## Waiting for the human\n- None (x), but turn on X (see PR)\n", "## Waiting for the human\nnone（記録済み）。本番の反映は要承認（手順は PR）\n", "## Waiting for the human\n- none (x)\n  Restart the board (y)\n", "## Waiting for the human\n- なし（本番反映は要承認）\n", "## Waiting for the human\nnone (restart the board)\n", "## Waiting for the human\nNothing (apart from enabling X)\n", "## Waiting for the human\nなし（ただ、本番は承認が必要）\n", "## Waiting for the human\nnone (unless prod needs a restart)\n", "## Waiting for the human\nなし（記録済み。ただし本番は別途対応）\n", "## Waiting for the human\nnone (docs updated; but the cron must be re-enabled)\n"] {
+        assert_eq!(items(item).map(|v| v.len()), Some(1), "{item}");
+    }
     assert_eq!(items("## Waiting for the human\n- Install the merged main\n\n- Turn on X\n\n## Notes\nThanks for reading.\n"), two, "a blank line inside the list ends nothing");
     // Under a `#` heading only a heading ends it: a paragraph past a blank line is one more item, shown rather than buried.
     assert_eq!(items("## Waiting for the human\n- Install the merged main\n\nThanks for reading.\n").map(|v| v.len()), Some(2));

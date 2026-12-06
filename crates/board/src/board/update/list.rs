@@ -248,7 +248,7 @@ fn lay_rows(s: &mut State) -> Vec<Row> {
                 list.sort_by(|a, b| (if s.by_repo || s.by_machine { rank(a, s.now).cmp(&rank(b, s.now)) } else { std::cmp::Ordering::Equal })
                     .then_with(|| if a.b("archivedAt") && b.b("archivedAt") { b.i("archivedAt").cmp(&a.i("archivedAt")) } else { std::cmp::Ordering::Equal })
                     .then_with(|| if is_done(a) && is_done(b) { b.i("at").cmp(&a.i("at")) } else { std::cmp::Ordering::Equal }));
-                let done: Vec<&Rec> = list.iter().filter(|r| is_done(r)).collect();
+                let done: Vec<&Rec> = list.iter().filter(|r| is_done(r) && !crate::shown::ready_to_close::ready_to_close(r)).collect(); // ready to close: never folded away
                 let folded: Vec<String> = if s.whole { vec![] } else { done.iter().filter(|r| r.s("id") != s.sel || !held).map(|r| r.t("id")).collect() };
                 let todo: Vec<&Rec> = list.iter().filter(|r| is_todo(r)).collect();
                 let from = match todo.iter().position(|r| r.s("id") == s.sel) { Some(p) if todos <= p => p + 1 - todos, _ => 0 };

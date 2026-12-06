@@ -18,6 +18,8 @@ mod kinds;
 mod measured;
 /// A row no agent of the board's works, and 運用中 (shown/ongoing.rs).
 mod ongoing;
+/// A done task whose pane is still open, under ready to close (shown/ready_to_close.rs).
+mod ready_to_close;
 /// Line 2 of a row at work by hand: its seats and how old its report is (view/measured.rs).
 mod seats;
 

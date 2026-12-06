@@ -12,6 +12,7 @@ use crate::board::view::row::list_numbering;
 use crate::json::*;
 use crate::shown::row_says::{row_fields, sentence};
 use crate::shown::ongoing::{unassigned, ONGOING};
+use crate::shown::ready_to_close::READY_TO_CLOSE;
 use crate::shown::states::{group_ink, is_live, status_ink};
 use crate::shown::words::{id_label, repo_label};
 
@@ -78,7 +79,7 @@ pub fn list_of(s: &State, t: &Theme) -> Value {
                 // it dimmed (a repo's key, what a folded row holds, what the top row holds).
                 let (words, shown) = crate::board::view::list::heading_words(s, t, &s.rows, at);
                 let repo = !*autos && (s.by_repo || id.starts_with(&format!("{}repo\t", crate::board::update::heads::HEAD)));
-                let color = if *autos { "auto" } else if *machine || *id == top || repo { REPO_HEAD_INK.name() } else if ["needs you", "ready to approve", "working", ONGOING, "to do", "done"].contains(&name.as_str()) { group_ink(name).name() } else { "subtext0" };
+                let color = if *autos { "auto" } else if *machine || *id == top || repo { REPO_HEAD_INK.name() } else if ["needs you", "ready to approve", "working", ONGOING, READY_TO_CLOSE, "to do", "done"].contains(&name.as_str()) { group_ink(name).name() } else { "subtext0" };
                 groups.push(obj(json!({ "name": if repo { repo_label(name) } else { name.clone() }, "key": if repo { crate::board::tags::heading_key(s, at) } else { String::new() }, "id": id,
                     "folded": *folded > 0 || *empty, "count": if *empty { json!("0 tasks") } else { count(*folded, *folded_autos) }, "color": color, "repo": repo, "machine": *machine, "top": *id == top, "automations": *autos,
                     "words": pieces(&words), "depth": depth, "coord": coord(id), "pilot": pilot(shown), "rows": [], "more": 0 })));

@@ -363,7 +363,8 @@ chat's, and the task waits for your new yes after the review.
 
 Merged here or on GitHub, finished with nothing to merge, or called done by you: its space leaves Herdr's sidebar by
 itself, and its worktree and branch are removed. `workspace.cleanup false` keeps everything.
-`workspace.closeout true` has its agent save a record first ([a record-only closeout](closeout.md)).
+`workspace.closeout true` has its agent save a record first ([a record-only closeout](closeout.md)). Until its space
+closes, a done task that leaves you nothing stands under [ready to close](ready-to-close.md).
 
 **Work is never lost for it:**
 
