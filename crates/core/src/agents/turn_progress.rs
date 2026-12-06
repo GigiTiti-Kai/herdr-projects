@@ -6,8 +6,9 @@ use super::read_turn::{tail_lines, TAIL};
 use crate::json::*;
 use std::path::Path;
 
-/// Its words of this turn, the last `MOST` of them, each cut at `LONG` characters.
-const MOST: usize = 12;
+/// Its words of this turn, each cut at `LONG` characters, all of them while they fit in `ROOM` characters together;
+/// past that the oldest are left out, and the caller says how many and where the whole conversation is.
+const ROOM: usize = 40000;
 const LONG: usize = 1200;
 fn cut(s: &str) -> String { let s = s.trim(); if s.chars().count() <= LONG { s.to_string() } else { format!("{}…", s.chars().take(LONG).collect::<String>()) } }
 /// One entry of a conversation, as far as this is concerned.
@@ -53,10 +54,13 @@ fn items(kind: &str, e: &Value) -> Vec<Item> {
         _ => vec![],
     }
 }
-/// (its words of this turn, oldest first; its last plan or to-do list as lines: "[done] …", "[in progress] …", "[to do] …").
-pub fn progress(kind: &str, file: &Path) -> (Vec<String>, Vec<String>) {
-    if !["claude", "codex", "pi"].contains(&kind) { return (vec![], vec![]); }
-    let Ok(lines) = tail_lines(file, TAIL) else { return (vec![], vec![]) };
+/// Where it stood: its words of this turn, oldest first; its last plan or to-do list as lines ("[done] …",
+/// "[in progress] …", "[to do] …"); and how many of its oldest words of the turn did not fit.
+#[derive(Debug, Default, PartialEq)]
+pub struct Progress { pub words: Vec<String>, pub todos: Vec<String>, pub left_out: usize }
+pub fn progress(kind: &str, file: &Path) -> Progress {
+    if !["claude", "codex", "pi"].contains(&kind) { return Progress::default(); }
+    let Ok(lines) = tail_lines(file, TAIL) else { return Progress::default() };
     let items: Vec<Item> = lines.iter().flat_map(|e| items(kind, e)).collect();
     let from = items.iter().rposition(|i| matches!(i, Item::Prompt)).map(|i| i + 1).unwrap_or(0);
     let (mut words, mut todos) = (vec![], vec![]);
@@ -67,8 +71,10 @@ pub fn progress(kind: &str, file: &Path) -> (Vec<String>, Vec<String>) {
             _ => {}
         }
     }
-    let skip = words.len().saturating_sub(MOST);
-    (words.split_off(skip), todos)
+    let (mut room, mut keep) = (ROOM, 0);
+    for w in words.iter().rev() { if w.len() > room { break; } room -= w.len(); keep += 1; }
+    let left_out = words.len() - keep;
+    Progress { words: words.split_off(left_out), todos, left_out }
 }
 
 #[cfg(test)]
@@ -91,7 +97,7 @@ mod tests {
             json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "content": "ok" }] } }),
             json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "Next: B." }] } }),
         ]);
-        assert_eq!(progress("claude", &claude), (vec!["Did A.".to_string(), "Next: B.".into()], vec!["[done] A".to_string(), "[to do] B".into()]));
+        assert_eq!(progress("claude", &claude), Progress { words: vec!["Did A.".to_string(), "Next: B.".into()], todos: vec!["[done] A".to_string(), "[to do] B".into()], left_out: 0 });
         let codex = file("x.jsonl", &[
             json!({ "type": "response_item", "payload": { "type": "message", "role": "user", "content": [{ "type": "input_text", "text": "Go on." }] } }),
             json!({ "type": "response_item", "payload": { "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": "Did A." }] } }),
@@ -99,7 +105,17 @@ mod tests {
             json!({ "type": "response_item", "payload": { "type": "function_call_output", "output": "ok" } }),
             json!({ "type": "response_item", "payload": { "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": "Left: B." }] } }),
         ]);
-        assert_eq!(progress("codex", &codex), (vec!["Did A.".to_string(), "Left: B.".into()], vec!["[done] A".to_string(), "[in progress] B".into()]));
-        assert_eq!(progress("opencode", &codex), (vec![], vec![]));
+        assert_eq!(progress("codex", &codex), Progress { words: vec!["Did A.".to_string(), "Left: B.".into()], todos: vec!["[done] A".to_string(), "[in progress] B".into()], left_out: 0 });
+        assert_eq!(progress("opencode", &codex), Progress::default());
+        // a long turn: the work it did first is kept beside many words after it, until they no longer fit
+        let say = |t: &str| json!({ "type": "response_item", "payload": { "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": t }] } });
+        let mut long = vec![json!({ "type": "response_item", "payload": { "type": "message", "role": "user", "content": [{ "type": "input_text", "text": "Go on." }] } }), say("Done: the parser.")];
+        for i in 0..12 { long.push(say(&format!("Still on the tests, step {i}."))); }
+        long.push(say("Left: the docs."));
+        let p = progress("codex", &file("l.jsonl", &long));
+        assert_eq!((p.words.first().cloned(), p.words.last().cloned(), p.words.len(), p.left_out), (Some("Done: the parser.".to_string()), Some("Left: the docs.".to_string()), 14, 0));
+        let big = "x".repeat(1200);
+        let p = progress("codex", &file("b.jsonl", &std::iter::once(long[0].clone()).chain((0..40).map(|_| say(&big))).collect::<Vec<_>>()));
+        assert_eq!((p.words.len(), p.left_out), (33, 7));
     }
 }

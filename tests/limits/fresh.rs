@@ -189,6 +189,35 @@ fn what_the_agent_writes_as_it_is_stopped_counts_and_past_limit_total_no_fresh_s
 }
 
 #[test]
+fn a_terminal_that_takes_the_pane_over_during_the_start_gets_nothing_typed_or_started() {
+    let w = world();
+    let id = at_work(&w, json!({ "limit.tokens": "500k" }), json!([]));
+    spends(&w, &id, 1, 450000);
+    let pane = task(&id).at("link").t("pane");
+    w.patch(|s| s["swapOnList"] = json!({ "pane": pane, "terminal": "term_swapped" })); // the start lists the agents first
+    let runs = |w: &World| calls(w).iter().filter(|c| c.starts_with("pane run")).count();
+    let before = runs(&w);
+    tick(&w, 1);
+    let t = settle(&id);
+    assert_eq!((starts(&w).len(), runs(&w), t.t("stage"), t.at("failure").t("title")), (1, before, "failed".into(), "Could not start a fresh session".into()), "{}", t.at("failure"));
+    assert!(t.at("failure").s("detail").contains("its pane is another terminal's now"), "{}", t.at("failure"));
+    assert_eq!((t.at("freshTerm").is_null(), handovers(&t).len(), t.at("transcript").is_null()), (true, 0, false), "its old conversation is back");
+}
+
+#[test]
+fn a_process_of_the_agent_that_does_not_end_keeps_the_fresh_session_from_starting() {
+    let w = world();
+    unsafe { std::env::set_var("HERDR_PROJECTS_QUIT_MS", "0") } // no wait for it to end: it never does
+    let id = at_work(&w, json!({ "limit.tokens": "500k" }), json!([]));
+    spends(&w, &id, 1, 450000);
+    let pane = task(&id).at("link").t("pane");
+    w.patch(|s| { for x in s["panes"].as_array_mut().unwrap() { if x.s("pane_id") == pane { x["frontPid"] = json!(77); x["agent"]["pid"] = json!(77); } } }); // herdr loses the agent as it is ended, its process stays
+    tick(&w, 1);
+    let t = settle(&id);
+    assert_eq!((starts(&w).len(), handovers(&t).len(), t.t("stage"), t.at("failure").t("title")), (1, 0, "failed".into(), "Could not stop the agent for a fresh session".into()), "{}", t.at("failure"));
+}
+
+#[test]
 fn with_limit_handovers_0_nothing_happens_near_the_limit_as_before() {
     let w = world();
     let id = at_work(&w, json!({ "limit.tokens": "500k", "limit.handovers": 0 }), json!([]));

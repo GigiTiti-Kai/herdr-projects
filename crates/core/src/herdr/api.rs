@@ -131,9 +131,10 @@ impl Herdr {
     }
     /// End these processes, read from the pane's foreground before (`front_pids`) by a caller that checked whose they
     /// are, and no others: what runs in the pane now is not read again, so a terminal that took over its id meanwhile
-    /// is never touched. True once they have ended, or herdr sees no agent in the pane.
+    /// is never touched. True once every one of them has ended (herdr no longer seeing an agent there is not enough: a
+    /// process of it may still run).
     pub fn pids_quit(&self, id: &str, pids: &[i64], wait_ms: i64) -> bool {
-        let gone = || matches!(self.agent_get(id), Ok(None)) || self.pids_gone(id, pids);
+        let gone = || self.pids_gone(id, pids);
         for sig in [libc::SIGTERM, libc::SIGKILL] {
             if pids.is_empty() || gone() { break; }
             for pid in pids { match super::cli::fake() { Some(f) => f.kill(*pid), None => unsafe { libc::kill(*pid as i32, sig); } } }

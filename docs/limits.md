@@ -68,10 +68,14 @@ A long conversation costs more with every step: each request reads the whole con
   conversation. It is given a hand-over note: the task as it was given, that it is a fresh session (the first of at
   most 2) and why, the worktree and branch, its commits on the branch, the files changed and not committed, where it
   stood in the turn it was stopped in (all it wrote in that turn and its last plan or to-do list, read from its saved
-  conversation: Claude Code, Codex and pi; for another program its last message), its last message before, and the
-  open findings. Nothing of its screen goes in it. Nothing is committed, pushed or thrown away. Only the task's own
+  conversation: Claude Code, Codex and pi; for another program its last message; past 40,000 characters the oldest of
+  its words are left out, and the note says how many and where its whole conversation is), its last message before,
+  and the open findings. Nothing of its screen goes in it. Nothing is committed, pushed or thrown away. Only the task's own
   agent's processes are stopped, read while its pane's terminal is the one its agent was seen in: when another terminal
-  has taken the pane's id over, nothing is stopped and nothing happens.
+  has taken the pane's id over, nothing is stopped and nothing happens. Every one of those processes must have ended
+  before anything new starts; one that does not end fails the task (`Could not stop the agent for a fresh session`).
+  The start itself looks again before each step that types or starts something in the pane: when the pane has become
+  another terminal's meanwhile, nothing is typed there and the task fails with its old conversation back.
 - **Past `limit.total`**: the stopped agent's conversation is read to its end before the fresh session starts. When
   what it wrote last took the task past `limit.total`, no fresh session is started: the task stops at its total and
   waits for you.

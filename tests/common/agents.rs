@@ -13,6 +13,13 @@ use sw::json::*;
 pub fn agent(f: &F, verb: &str, arg2: &str, argv: &[String], flag: &dyn Fn(&str) -> Option<String>) -> Out {
     let mut st = f.st.borrow_mut();
     match verb {
+        // `swapOnList`: { pane, terminal }: another terminal takes that pane's id over as the agents are listed, once,
+        // after a process was ended
+        "list" if st.at("swapOnList").is_object() && !st.arr("killed").is_empty() => {
+            let s = st.as_object_mut().unwrap().remove("swapOnList").unwrap();
+            for p in st["panes"].as_array_mut().unwrap() { if p.s("pane_id") == s.s("pane") { p["terminal_id"] = s.at("terminal").clone(); } }
+            let a: Vec<Value> = st.arr("panes").iter().filter(|p| p.at("agent").is_object()).map(F::agent_out).collect(); return ok(json!({ "type": "agent_list", "agents": a }));
+        }
         "list" => { let a: Vec<Value> = st.arr("panes").iter().filter(|p| p.at("agent").is_object()).map(F::agent_out).collect(); return ok(json!({ "type": "agent_list", "agents": a })); }
         "start" => {
             let Some(pi) = flag("--pane").and_then(|id| st.arr("panes").iter().position(|p| p.s("pane_id") == id)) else { return fail("pane_not_found", "pane not found") };
