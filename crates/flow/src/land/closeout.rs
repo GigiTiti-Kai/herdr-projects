@@ -53,7 +53,7 @@ pub struct Who { pub api: Herdr, pub pane: String, pub terminal: String, pub ses
 /// record left so (it went in, or not; the record after could not be written) is never sent again.
 pub fn step(w: &Who, rec: &Value, save: &dyn Fn(Value, bool) -> bool) -> Gate {
     let phase = rec.s("phase");
-    if phase == "sending" || phase == "exiting" { return held(format!("whether {} went in is not known (its record could not be written after it)", if phase == "sending" { "the closeout" } else { "/exit" })); }
+    if phase == "sending" || phase == "exiting" { return held(format!("whether {} went in is not known (herdr erred while it typed, or its record could not be written after it)", if phase == "sending" { "the closeout" } else { "/exit" })); }
     if phase.is_empty() && !rec.has("waitFrom") { save(json!({ "waitFrom": now() }), false); }
     let since = if phase == "closing" { rec.i("exitAt") } else if !phase.is_empty() { rec.i("sentAt") } else if rec.has("waitFrom") { rec.i("waitFrom") } else { now() };
     let late = now() - since > w.wait_ms.max(1);
@@ -101,7 +101,6 @@ pub fn step(w: &Who, rec: &Value, save: &dyn Fn(Value, bool) -> bool) -> Gate {
             Ok(_) => { save(json!({ "phase": "checkpointing" }), false); Gate::Wait("Closeout sent: waiting for Agent Memory to accept it".into()) }
             Err((e, false)) => { save(json!({ "phase": "", "failed": e.clone() }), false); held(format!("nothing was typed: {e}")) }
             Err((e, true)) => held(format!("whether the closeout went in is not known (herdr: {e})")), // its record stays `sending`
-
         };
     }
     // New input since it was sent: what any save proves is out of date, and nothing more is typed.

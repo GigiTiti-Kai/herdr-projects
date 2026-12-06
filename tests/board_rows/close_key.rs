@@ -79,4 +79,7 @@ fn on_a_close_that_was_held_the_archive_key_asks_to_archive_it_now_or_close_it_a
     s.press(&["y"]);
     assert!(task(&id).b("archivedAt") && std::path::Path::new(t.s("worktree")).exists());
     assert_eq!(prompts(&w, &pane).len(), 0, "nothing was typed");
+    // in the archive the key restores it, held before or not
+    s.press(&["alt+a"]); s.s.sel = id.clone(); s.load(); s.press(&["ctrl+a"]);
+    assert!(s.s.ask.is_none() && !task(&id).b("archivedAt"));
 }

@@ -188,3 +188,22 @@ fn an_agent_proved_gone_before_whose_pane_has_closed_since_is_cleaned_up_and_arc
     let c = task(t.s("id"));
     assert!(c.b("archivedAt") && !Path::new(t.s("worktree")).exists(), "{}", c.s("msg"));
 }
+
+#[test]
+fn herdr_erring_while_it_typed_holds_it_and_asked_again_nothing_is_typed_twice() {
+    let w = world();
+    let t = done(&w, 70, SAFE, true);
+    let id = t.t("id");
+    fixed(Ok(vec![job("own", t.s("worktree"), sw::clock::now() - 1)]));
+    w.patch(|s| s["promptFails"] = json!(true));
+    close(&id).unwrap();
+    held(&task(&id), "whether the closeout went in is not known");
+    assert_eq!(task(&id).at("closeout").s("phase"), "sending");
+    w.patch(|s| s["promptFails"] = json!(false));
+    close(&id).unwrap();
+    passes(&w, &id);
+    held(&task(&id), "whether the closeout went in is not known");
+    assert_eq!(closeouts(&w, &t), 1, "only its own: the board's never went in, and is never typed again");
+    assert!(!task(&id).b("archivedAt"));
+    set_fake(None);
+}

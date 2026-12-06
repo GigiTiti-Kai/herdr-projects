@@ -1,8 +1,8 @@
 //! The archive key on a task's row. On a done task of this machine whose own pane is open it closes the task properly
 //! (actions/close.rs: its agent saves its record and exits, its worktree goes once merged with nothing unsaved, its space
 //! closes, then it is archived). Again on one that is closing, it asks first, and a yes archives it at once, as the key
-//! ever did. Anywhere else (not done, no pane of its own, another machine's, in the archive) it archives or restores at
-//! once (actions.rs).
+//! ever did. On one whose close was held it asks: archive it now, or close it again from where it stood. Anywhere else
+//! (not done, no pane of its own, another machine's, in the archive) it archives or restores at once (actions.rs).
 use super::actions::{archive_selected, name};
 use super::ask::confirm;
 use super::Effect;
@@ -28,10 +28,10 @@ pub fn key(s: &mut State, r: &Obj, fx: &mut Vec<Effect>) {
         return confirm(s, format!("Archive {n} now, without waiting for its closeout?"), Job::ArchiveNow { id, said }, Valid::Always, vec![("sayYes", "archive it now".into()), ("sayNo", "let it close".into())], detail, false);
     }
     // Held (closeout 未確認): archive it now, or close it again from where it stood (nothing typed twice).
-    if !r.b("host") && r.s("stage") == "done" && crate::land::closeout::was_held(r) {
+    if !r.b("host") && !r.b("archivedAt") && r.s("stage") == "done" && crate::land::closeout::was_held(r) {
         let said = format!("Archived {n} at once. {} shows it.", key_name("archiveView"));
         let why = r.arr("kept").first().map(text).unwrap_or_default();
-        s.ask = Some(crate::board::state::Ask { q: format!("{n} was not closed. Archive it now?"), yes: Job::ArchiveNow { id: id.clone(), said }, no: Some(Job::Close { id, name: n }), valid: Valid::Always, keys: vec![("sayYes", "archive it now".into()), ("sayNo", "close it again".into())], detail: why, danger: false, nudge: false });
+        s.ask = Some(crate::board::state::Ask { q: format!("{n} was not closed. Archive it now?"), yes: Job::ArchiveNow { id: id.clone(), said }, no: Some(Job::Close { id, name: n }), valid: Valid::Always, keys: vec![("sayYes", "archive it now".into()), ("sayNo", "close it again".into()), ("back", "later".into())], detail: why, danger: false, nudge: false });
         return;
     }
     if !closes(r) { return archive_selected(s, r, fx); }
