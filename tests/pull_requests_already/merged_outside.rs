@@ -20,17 +20,10 @@ fn landed_itself(then: Value) -> Value {
 fn has_branch(w: &World, b: &str) -> bool { git(&w.root, &["for-each-ref", "--format=%(refname)", "refs/heads"]).lines().any(|r| r == format!("refs/heads/{b}")) }
 /// Failed as before, with its worktree and branch left as they were.
 fn wrong_branch(t: &Obj) { assert_eq!(t.s("stage"), "failed", "{}", t.s("msg")); assert_eq!(t.at("failure").s("title"), "Task is on the wrong branch"); assert!(!t.b("prMerged")); assert!(Path::new(t.s("worktree")).exists()); }
-/// Done as merged, and cleaned up as a merged pull request is, except its worktree left on a detached HEAD.
+/// Done as merged, its worktree kept: it is off the task's branch, and what is made there was not checked.
 fn merged_outside(w: &World, id: &str) -> Obj {
     let t = done_as_merged(w, id);
-    assert!(Path::new(t.s("worktree")).exists() && t.s("msg").contains("on a detached HEAD"), "{}", t.s("msg"));
-    t
-}
-/// Done as merged, worktree and branch gone.
-fn cleaned_up(w: &World, id: &str) -> Obj {
-    let t = done_as_merged(w, id);
-    assert_eq!(git(&w.root, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1, "only your checkout is left: {}", t.s("msg"));
-    assert!(t.at("worktree").is_null() && !t.b("kept") && !has_branch(w, t.s("branch")), "cleaned up: {}", t.s("msg"));
+    assert!(Path::new(t.s("worktree")).exists() && t.s("msg").contains("off the task's branch"), "{}", t.s("msg"));
     t
 }
 fn done_as_merged(w: &World, id: &str) -> Obj {
@@ -53,12 +46,12 @@ fn work_merged_outside_the_board_that_left_its_worktree_detached_is_done_not_on_
 }
 
 #[test]
-fn work_merged_outside_the_board_whose_branch_is_still_there_and_on_main_is_cleaned_up_with_it() {
+fn work_merged_outside_the_board_on_another_branch_keeps_that_worktree() {
     let w = pr_world();
     w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], ["checkout", "-q", "-b", "other"]]))] }));
     let id = w.add("Branch kept");
     delegate(&id);
-    cleaned_up(&w, &id);
+    merged_outside(&w, &id);
 }
 
 #[test]
@@ -171,6 +164,35 @@ fn work_on_main_when_the_remotes_own_default_is_another_branch_stays_on_the_wron
     let id = w.add("Trunk");
     delegate(&id);
     wrong_branch(&settle(&id));
+}
+
+#[test]
+fn work_on_main_when_an_unnamed_start_guessed_main_and_the_remotes_default_is_trunk_stays_on_the_wrong_branch() {
+    // a start that named no branch, with no origin/HEAD here: its origin/main is a guess, not the remote's default
+    let w = pr_world();
+    let bare = w.base.join("origin.git");
+    git(&w.root, &["push", "-q", "origin", "main:trunk"]);
+    git(&bare, &["symbolic-ref", "HEAD", "refs/heads/trunk"]);
+    let _ = std::process::Command::new("git").current_dir(&w.root).args(["update-ref", "-d", "refs/remotes/origin/HEAD"]).status();
+    w.script(json!({ "worker": [{ "note": "Which one?" }] }));
+    let id = w.add("Guessed main");
+    delegate(&id);
+    assert_eq!(settle(&id).s("stage"), "asks");
+    // what a start saves when the remote's default could not be read (delegate/from.rs)
+    sw::store::tasks::update(&id, |t| { t.put("from", "origin/main"); t.put("fromNamed", false); Ok(sw::store::tasks::Change::Write) }).unwrap();
+    w.script(json!({ "worker": [landed_itself(json!([]))] }));
+    sw::actions::talk::tell(&id, "The first one.", false).unwrap();
+    wrong_branch(&settle(&id));
+}
+
+#[test]
+fn a_teardown_that_commits_on_another_branch_of_the_worktree_loses_nothing() {
+    let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never", "workspace.teardown": "touch late.txt && git add late.txt && git -c user.email=a@t -c user.name=a commit -qm late" }), ..Default::default() });
+    w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], ["checkout", "-q", "-b", "other"]]))] }));
+    let id = w.add("Late on other");
+    delegate(&id);
+    let t = merged_outside(&w, &id);
+    assert!(git(Path::new(t.s("worktree")), &["log", "-1", "--format=%s"]) != "late", "the teardown did not run");
 }
 
 #[test]
