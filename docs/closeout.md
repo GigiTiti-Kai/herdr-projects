@@ -47,9 +47,11 @@ starting with `closeout 未確認`:
   or the worktree's own HEAD moved, or its changes changed (by their contents, untracked files included);
 - its reply gives no Exit decision (a last line `safe to Exit`), such as an Exit blocked or taken back;
 - another terminal or another session than its agent's in the pane, as Herdr shows it (or Herdr not saying which);
-- an input box not of the one shape known to be empty: the screen's last box, framed with its corners, holding one
-  bare prompt mark and nothing else. Words in it, a placeholder, a rule or another shape type nothing. So an agent
-  whose empty box looks otherwise (Codex's unframed one) is never closed out: it waits for you. Every text goes in only on the last look right before it, at the same session and terminal;
+- an input box not of a shape known to be empty, read from the agent's screen with its colours: Claude Code's bare `❯`
+  between two rules of `─`, Codex's `›` with its placeholder drawn faint on the box's own background, or a box framed
+  with its corners holding one bare prompt mark. Words in it, lines of nothing but new lines, a placeholder that is not
+  faint, or another shape type nothing: it waits for you. Every text goes in only on the last look right before it, at
+  the same session and terminal;
 - new input after `/exit` went in (words that only name `/exit`, or follow its tag, included), another terminal in its pane by then, or
   its save no longer accepted then;
 - no job accepted within `workspace.closeoutWait` (10 minutes) of the send (one accepted later counts as none), or a
@@ -65,6 +67,6 @@ starting with `closeout 未確認`:
   the same text is another version.
 
 Such a task is no longer tried again by itself: archive it to close its space. Archiving a task does not go through
-the closeout.
+the closeout. `Ctrl+A` on a done task whose pane is open does, whatever this setting says: [closing a task](closing.md).
 
 A task that waits for you can be closed out the same way and left waiting: [parking](park.md).

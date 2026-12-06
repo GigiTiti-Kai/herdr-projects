@@ -169,7 +169,8 @@ fn an_indented_example_a_session_changing_during_the_last_read_a_draft_of_any_sh
     held(&task(t.s("id")), "new input reached its agent after /exit was typed");
     assert!(open(&w, &task(t.s("id"))) && Path::new(t.s("worktree")).exists());
     assert_eq!(sw::land::closeout::draft("╭──\n│ ❯ │\n╰──"), Some(String::new()));
-    for not_empty in ["› Ask Codex to do anything\n  gpt · ctx", "› Ask Codex to do anything\n UNFINISHED DRAFT: do not submit", "╭──\n│ ❯ Ask Codex to do anything │\n╰──", "╭──\n│ ❯ draft │\n────\n│ > │\n╰──", "╭──\n│ ❯ > │\n╰──", "╭──\n│ ❯ │\n│ more │\n╰──", "────\n❯\n────"] {
+    assert_eq!(sw::land::closeout::draft("────\n❯\n────"), Some(String::new()), "Claude Code's own box, between two rules (input_box.rs)");
+    for not_empty in ["› Ask Codex to do anything\n  gpt · ctx", "› Ask Codex to do anything\n UNFINISHED DRAFT: do not submit", "╭──\n│ ❯ Ask Codex to do anything │\n╰──", "╭──\n│ ❯ draft │\n────\n│ > │\n╰──", "╭──\n│ ❯ > │\n╰──", "╭──\n│ ❯ │\n│ more │\n╰──", "────\n❯\n  more\n────"] {
         assert!(!sw::land::closeout::draft(not_empty).unwrap_or_default().is_empty(), "{not_empty}");
     }
     assert!(!sw::land::closeout::draft("❯ ").unwrap_or_default().is_empty(), "an unframed empty mark is no known empty shape");

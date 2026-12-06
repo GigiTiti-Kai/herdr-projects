@@ -22,12 +22,12 @@ pub fn of(t: &Obj) -> Vec<String> {
     items(&note.unwrap_or_else(|| t.t("said"))).unwrap_or_default()
 }
 /// Kept on the task when it reaches done; dropped when it leaves done (sent back, talked to again), and so is an archive
-/// you asked for while its closeout went on (`archiveAfterTidy`, actions/archive.rs): it was for that round's work, never
-/// for what a later round leaves you.
+/// you asked for while its closeout went on (`archiveAfterTidy`, actions/archive.rs) and a close you asked for
+/// (`closeNow`, actions/close.rs): they were for that round's work, never for what a later round leaves you.
 pub fn keep(t: &mut Obj, was: &str) {
     if t.s("stage") == "done" && was != "done" {
         let left = of(t);
         if left.is_empty() { t.del(FIELD); } else { t.put(FIELD, left); }
-    } else if t.s("stage") != "done" { t.del(FIELD); t.del("archiveAfterTidy"); }
+    } else if t.s("stage") != "done" { t.del(FIELD); t.del("archiveAfterTidy"); t.del("closeNow"); }
 }
 

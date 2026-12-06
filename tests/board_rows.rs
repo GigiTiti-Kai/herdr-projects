@@ -20,6 +20,8 @@ mod measured;
 mod ongoing;
 /// A done task whose pane is still open, under ready to close (shown/ready_to_close.rs).
 mod ready_to_close;
+/// The archive key on it closes it properly (board/update/close.rs).
+mod close_key;
 /// Line 2 of a row at work by hand: its seats and how old its report is (view/measured.rs).
 mod seats;
 

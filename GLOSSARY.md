@@ -24,7 +24,12 @@ A task whose work is merged, finished with nothing to merge, or called done by y
 _Avoid_: closed, complete
 
 **Archived**:
-A task taken off the list by you, its space and worktree cleaned up; it can be restored.
+A task taken off the list by you, its space closed; its worktree, branch and history stay, and it can be restored.
+
+**Closing**:
+A **done** task you asked to end properly: its agent saves its record and exits, its worktree goes once its work is
+merged and nothing is unsaved, its space closes, and then it is **archived**.
+_Avoid_: archiving (which closes the space at once), clean-up (what the board does by itself)
 
 ## What a task leaves
 

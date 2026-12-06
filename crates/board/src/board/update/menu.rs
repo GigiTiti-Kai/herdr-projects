@@ -26,7 +26,7 @@ pub fn label(s: &State, k: K, r: Option<&Obj>) -> String {
         K::Stop => match r { None => "stop the agent, or remove the task".into(), Some(r) if r.s("stage") == "progress" => "put this task back in to do".into(), Some(r) if running(r) => "stop this task's agent".into(), _ => "remove this task".into() },
         K::Archive => match (r, super::archive_project::says(s)) {
             (None, w) if !w.is_empty() => if s.archive_view { format!("{w}, with its tasks as they were") } else { "archive this project with its tasks (after a yes when one works, waits or is to do)".into() },
-            _ => if r.map(|r| r.b("archivedAt")).unwrap_or(false) { "restore this task".into() } else { "archive this task".into() },
+            _ => match r { Some(r) if r.b("archivedAt") => "restore this task".into(), Some(r) if super::close::closes(r) => "close this task: its agent saves and exits, then it is archived".into(), Some(r) if crate::actions::close::closing(r) => "archive this task now".into(), _ => "archive this task".into() },
         },
         K::Pin => super::pinned::menu_label(s, r),
         K::OpenLink => r.and_then(super::link::of).map(|(what, _)| format!("open its {what} in the browser")).unwrap_or_default(),
