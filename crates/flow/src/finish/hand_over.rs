@@ -49,13 +49,13 @@ fn open_findings(t: &Task) -> String {
 pub fn handover_prompt(t: &Task, from: &str, why: &str, findings: &str) -> String {
     took_over_prompt(t, &format!("You are taking this task over from another agent ({from}), which could not go on: {why}."), findings, "")
 }
-/// The same with its own first words (`who`), and `seen`: what the one before it showed last, when it was stopped mid-turn.
-pub fn took_over_prompt(t: &Task, who: &str, findings: &str, seen: &str) -> String {
+/// The same with its own first words (`who`), and `stood`: where the one before it stood in the turn it was stopped in.
+pub fn took_over_prompt(t: &Task, who: &str, findings: &str, stood: &str) -> String {
     let place = if t.b("worktree") { format!("in the same folder ({}), on the same branch ({})", t.s("worktree"), t.s("branch")) } else { "in the same folder".into() };
     [first_prompt(t),
         format!("{who} You work {place}: everything it did is there. Look at it first{} and carry on from where it stands. Do not start over, and do not undo its work without a reason.", if t.b("worktree") { " (git log, git status, git diff)" } else { "" }),
         done_so_far(t),
-        if seen.is_empty() { String::new() } else { format!("What its screen showed last:\n{seen}") },
+        stood.to_string(),
         if t.b("said") { format!("Its last message was:\n{}", t.s("said")) } else { String::new() },
         if findings.is_empty() { open_findings(t) } else { findings.to_string() },
         "Finish the task as its rules say.".into(),

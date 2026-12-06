@@ -1,22 +1,25 @@
 //! A fresh session near the token limit (`limit.handovers`, docs/limits.md): when a task comes near `limit.tokens`
 //! (85% of it) while its agent works, or when a review's findings would go back to an agent that near it, the board
 //! stops the agent and starts the same program again in the same pane and worktree, with a new conversation and a
-//! hand-over note (the task, its commits, what is not committed, its last words, the open findings). `limit.tokens`
-//! counts again from there; `limit.total` never does. At most `limit.handovers` times since you last carried on after a
-//! limit: then the task stops at its limit and waits for you, as it always did. Each one is a `handovers` entry of
+//! hand-over note (the task, its commits, what is not committed, where it stood in its turn by its own saved
+//! conversation, its last words, the open findings). `limit.tokens` counts again from there; `limit.total` never
+//! does. At most `limit.handovers` times since you last carried on after a limit: then the task stops at its limit and waits for you, as it always did. Each one is a `handovers` entry of
 //! `kind: "session"` with the tokens used, and the note is kept beside the task (`handover-<n>.md`).
 use super::run::{limit_said, total_of, used_of};
 use super::spent::{can_count, count, owe};
-use crate::agents::screen_text::agent_words;
+use crate::agents::installed;
+use crate::agents::turn_progress::progress;
 use crate::delegate::start_agent;
 use crate::err::Res;
 use crate::finish::hand_over::took_over_prompt;
-use crate::finish::shared::{fail, failure, last_lines, FailHow};
+use crate::finish::shared::{fail, failure, FailHow};
+use crate::flow::live::terminals;
 use crate::flow;
-use crate::herdr::api::read_screen;
 use crate::json::*;
 use crate::runner::{claim, is_aborted, release, Guard};
 use crate::store::files::dir_of;
+use crate::store::repos::cwd_of;
+use std::path::Path;
 use crate::store::handovers::{handover_line, handovers, log_handover, on_now};
 use crate::store::settings::lookup::{setting_text, work};
 use crate::store::settings::values::{tokens_of, tokens_say, NONE};
@@ -51,10 +54,10 @@ pub fn fresh_session(id: &str, g: &mut Guard, findings: &str, also: impl FnOnce(
     let pane = t.at("link").t("pane");
     if api.pane_get(&pane).is_none() { return Ok(false); }
     let Ok(a) = api.agent_get(&pane) else { return Ok(false) }; // herdr cannot say: nothing is stopped on a guess
-    // What it was at, read before it is stopped: its words, not its frames.
-    let seen = last_lines(&agent_words(&read_screen(&api, &pane, a.as_ref().map(|a| a.s("agent_status")), 60)), 12);
+    if !its_own(&t, &api, &pane, a.as_ref()) { return Ok(false); }
     g.check()?; // a turn that ended meanwhile goes to the finish line, and nothing is stopped
     if a.is_some() && !api.pane_quit(&pane, 6000) && !matches!(api.agent_get(&pane), Ok(None)) { return Ok(false); }
+    let seen = if a.as_ref().map(|a| a.s("agent_status") == "working").unwrap_or(false) { stood(&t) } else { String::new() }; // mid-turn only
     let before: Obj = KEPT.iter().map(|k| (k.to_string(), t.at(k).clone())).collect();
     match started(id, g, &t, (&limit, used), findings, &seen, also) {
         Ok(()) => Ok(true),
@@ -67,6 +70,27 @@ pub fn fresh_session(id: &str, g: &mut Guard, findings: &str, also: impl FnOnce(
             Ok(true)
         }
     }
+}
+/// Is what runs in the task's pane its own agent? herdr hands a closed pane's id to the next pane opened, so the pane's
+/// terminal must be one the task's agent was seen in, and the agent there (when there is one) the one it named.
+/// Anything else is not stopped.
+fn its_own(t: &Task, api: &crate::herdr::Herdr, pane: &str, a: Option<&Value>) -> bool {
+    let term = api.pane_get(pane).map(|p| p.t("terminal_id")).unwrap_or_default();
+    if term.is_empty() || !terminals(t).contains(&term) { return false; }
+    let (named, there) = (t.at("link").t("agent"), a.map(|a| a.t("name")).unwrap_or_default());
+    named.is_empty() || there.is_empty() || named == there
+}
+/// Where it stood in the turn it was stopped in, from its saved conversation: its own words of that turn and its
+/// to-do list (Claude Code), else its last message of that turn. Nothing of its screen.
+fn stood(t: &Task) -> String {
+    let k = t.t("agent");
+    let Some(turn) = installed::read_turn_of(&k, t.so("transcript").map(Path::new), t.s("session"), &cwd_of(t), false) else { return String::new() };
+    let (words, todos) = turn.file.as_deref().map(|f| progress(&k, f)).unwrap_or_default();
+    let words = if words.is_empty() && !turn.said.trim().is_empty() && turn.said != t.s("said") { vec![turn.said.trim().to_string()] } else { words };
+    [if words.is_empty() { String::new() } else { format!("It was stopped in the middle of a turn. What it wrote in that turn, oldest first (what it did, and what it meant to do next):\n{}", words.iter().map(|w| format!("- {w}")).collect::<Vec<_>>().join("\n")) },
+        if todos.is_empty() { String::new() } else { format!("Its to-do list when it was stopped:\n{}", todos.join("\n")) },
+        if words.is_empty() && todos.is_empty() { String::new() } else { "Check what it says it did against the worktree before you build on it, then do what is not done.".into() }]
+        .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n")
 }
 /// The agent is stopped: the hand-over written on the task, and the same program started with a new conversation.
 fn started(id: &str, g: &mut Guard, t: &Task, (limit, used): (&str, f64), findings: &str, seen: &str, also: impl FnOnce(&mut Task)) -> Res<()> {

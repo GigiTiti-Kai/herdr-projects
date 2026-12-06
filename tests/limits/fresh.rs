@@ -16,6 +16,11 @@ fn turn(file: &Path, tokens: i64) {
     line(file, json!({ "type": "user", "uuid": format!("u{at}"), "timestamp": sw::clock::iso(at - 1000), "message": { "role": "user", "content": "Go on." } }));
     line(file, json!({ "type": "assistant", "uuid": format!("a{at}"), "timestamp": sw::clock::iso(at), "message": { "id": format!("msg_{at}"), "role": "assistant", "stop_reason": "end_turn", "usage": { "input_tokens": 10, "cache_creation_input_tokens": 20, "cache_read_input_tokens": tokens - 40, "output_tokens": 10 }, "content": [{ "type": "text", "text": "Done." }] } }));
 }
+/// What it did and means to do next in the turn it is on, with its to-do list, as Claude Code writes them.
+fn stands(file: &Path) {
+    let at = sw::clock::now();
+    line(file, json!({ "type": "assistant", "uuid": format!("p{at}"), "timestamp": sw::clock::iso(at), "message": { "id": format!("msg_p{at}"), "role": "assistant", "usage": { "input_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 0 }, "content": [{ "type": "text", "text": "The parser is done; next come its tests." }, { "type": "tool_use", "id": format!("t{at}"), "name": "TodoWrite", "input": { "todos": [{ "content": "Write the parser", "status": "completed" }, { "content": "Test the parser", "status": "pending" }] } }] } }));
+}
 fn at_work(w: &World, settings: Value, reviewer: Value) -> String {
     w.patch(|s| s["pids"] = json!(true)); // its agents are processes the board can end
     w.script(json!({ "worker": vec![json!({ "status": "working" }); 8], "reviewer": reviewer }));
@@ -53,7 +58,8 @@ fn near_its_token_limit_the_agent_is_started_afresh_twice_then_the_task_stops_an
     tick(&w, 1); settle(&id);
     assert_eq!(starts(&w), vec!["claude"]);
     // from 85% on, mid-turn: stopped, and the same program started again with a new conversation and a hand-over note
-    spends(&w, &id, 1, 30000);
+    let file = spends(&w, &id, 1, 30000);
+    stands(&file);
     tick(&w, 2);
     let t = settle(&id);
     assert_eq!((t.t("stage"), starts(&w)), ("working".into(), vec!["claude".to_string(), "claude".into()]), "{}", t.at("failure"));
@@ -65,6 +71,10 @@ fn near_its_token_limit_the_agent_is_started_afresh_twice_then_the_task_stops_an
     assert!(told.contains("You are a fresh session of this task's agent (claude), the first of at most 2. The session before you came near the task's token limit (near its 500k token limit, with 430k used)"), "{told}");
     assert!(told.contains(&format!("in the same folder ({}), on the same branch ({})", t.s("worktree"), t.s("branch"))), "{told}");
     assert!(told.contains("It committed nothing on this branch yet."), "{told}");
+    // where it stood in its turn, from its own saved conversation, and nothing of its screen
+    assert!(told.contains("What it wrote in that turn, oldest first (what it did, and what it meant to do next):\n- Done.\n- The parser is done; next come its tests."), "{told}");
+    assert!(told.contains("Its to-do list when it was stopped:\n[done] Write the parser\n[to do] Test the parser"), "{told}");
+    assert!(!told.contains("screen"), "{told}");
     assert_eq!(read(Path::new(handovers(&t)[0].s("memo"))), format!("{told}\n"), "the note is kept beside the task");
     let d = sw::actions::finish_line::details(&id).unwrap();
     assert_eq!(d.at("limits").at("freshSessions"), &json!({ "made": 1, "most": 2 }));
@@ -132,8 +142,16 @@ fn a_turn_of_yours_or_one_that_already_ended_is_not_cut_short() {
     sw::store::tasks::patch(&id, |t| { t.put("expectedWake", json!({ "reason": "review", "at": sw::clock::now() })); let n = t.f("eventsHandled") + 1.0; t.put("events", json!([{ "role": "agent", "n": n, "at": sw::clock::now() }])); }).unwrap();
     sw::limits::fresh::fresh_job(&id);
     assert_eq!((starts(&w).len(), handovers(&task(&id)).len()), (1, 0));
-    // the board's own turn with nothing waiting: started afresh, and what the stopped session reported is handled
+    // its pane's id now names another terminal (herdr hands closed panes' ids on): nothing there is stopped
     sw::store::tasks::patch(&id, |t| { t.put("events", json!([])); t.put("sent", Value::Null); }).unwrap();
+    let pane = task(&id).at("link").t("pane");
+    let set_term = |term: &str| w.patch(|s| { for x in s["panes"].as_array_mut().unwrap() { if x.s("pane_id") == pane { x["terminal_id"] = json!(term); } } });
+    let was = w.state().arr("panes").iter().find(|x| x.s("pane_id") == pane).unwrap().t("terminal_id");
+    set_term("term_someone_else");
+    sw::limits::fresh::fresh_job(&id);
+    assert_eq!((starts(&w).len(), handovers(&task(&id)).len(), agent_of(&w, &pane).is_object()), (1, 0, true), "its program is not ended");
+    set_term(&was);
+    // the board's own turn with nothing waiting: started afresh, and what the stopped session reported is handled
     sw::limits::fresh::fresh_job(&id);
     let t = settle(&id);
     assert_eq!((starts(&w).len(), sessions(&t).len(), sw::store::marks::pending_events(&t).len()), (2, 1, 0), "{}", t.at("failure"));

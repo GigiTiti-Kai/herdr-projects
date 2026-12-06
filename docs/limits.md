@@ -66,8 +66,11 @@ A long conversation costs more with every step: each request reads the whole con
   reviewed) is not cut short: your words are in no note. It runs to its end, and stops there at the limit as before. Neither is a turn whose end was already reported.
 - **What**: the agent is stopped, and the same program starts again in the same pane, worktree and branch, with a new
   conversation. It is given a hand-over note: the task as it was given, that it is a fresh session (the first of at
-  most 2) and why, the worktree and branch, its commits on the branch, how many files are changed and not committed,
-  what its screen showed last, its last message, and the open findings. Nothing is committed, pushed or thrown away.
+  most 2) and why, the worktree and branch, its commits on the branch, the files changed and not committed, where it
+  stood in the turn it was stopped in (what it wrote in that turn and its to-do list, read from its saved conversation:
+  Claude Code; for another program its last message), its last message before, and the open findings. Nothing of its
+  screen goes in it. Nothing is committed, pushed or thrown away. Only the task's own agent is stopped: when its pane
+  shows another terminal than the one its agent was seen in, nothing is stopped and nothing happens.
   The note is kept beside the task, `handover-<n>.md` in its folder.
 - **The count**: `limit.tokens` counts again from zero for the new session. `limit.total` never does: it counts every
   session together. The tokens of the session that was stopped all count, also what it wrote in its last seconds.
