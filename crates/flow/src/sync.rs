@@ -96,8 +96,9 @@ fn remote_main(root: &Path, t: &Obj, tree: &Path) -> Result<(String, String), St
 /// Where main stands at the remote (asked now), when the worktree's HEAD and the task's own branch, if it is still
 /// there, are both on it: the work landed outside the board (a merge of its own, which left the worktree detached).
 /// None when the task lands on no remote, main cannot be asked or read, or anything of the task's is not on main.
-/// With main's commit, the branch's tip as it was seen on main ("" when the branch is gone): what its clean-up may delete.
-pub fn landed(t: &Task, tree: &str) -> Option<(String, String)> {
+/// With main's commit, the branch's tip as it was seen on main ("" when the branch is gone): what its clean-up may delete,
+/// and the worktree's HEAD that was seen on main.
+pub fn landed(t: &Task, tree: &str) -> Option<(String, String, String)> {
     let root = folder_of(t.s("id"));
     let tree = Path::new(tree);
     if !via_remote(&root, t) { return None; }
@@ -123,7 +124,11 @@ pub fn landed(t: &Task, tree: &str) -> Option<(String, String)> {
     let own_main = format!("refs/heads/{b}");
     let at_remote = fetch::quiet_git(tree, &["ls-remote", "origin", &own_main], 60000).ok()?; // as long as a fetch may take
     if !at_remote.lines().any(|l| l.split_once('\t') == Some((target.as_str(), own_main.as_str()))) { return None; }
-    let on = |r: &str| git_out(tree, &["merge-base", "--is-ancestor", r, &target]).is_ok();
+    // History as the remote has it: never through this repo's own replace refs, and no answer where a grafts file
+    // rewrites it here.
+    let grafts = git_out(tree, &["rev-parse", "--git-path", "info/grafts"]).ok()?;
+    if tree.join(&grafts).exists() || Path::new(&grafts).exists() { return None; }
+    let on = |r: &str| git_out(tree, &["--no-replace-objects", "merge-base", "--is-ancestor", r, &target]).is_ok();
     // The task's branch at the remote too (an open pull request's): what it holds must be on main, or be no answer.
     let theirs = format!("refs/heads/{}", t.s("branch"));
     let said = fetch::quiet_git(tree, &["ls-remote", "origin", &theirs], 60000).ok()?;
@@ -136,7 +141,7 @@ pub fn landed(t: &Task, tree: &str) -> Option<(String, String)> {
     let tip = refs.lines().find_map(|l| l.strip_prefix(&format!("{own} "))).unwrap_or("").to_string();
     // HEAD read again last: a commit made while main was looked at is not on it.
     let still = git_out(tree, &["rev-parse", "--verify", "-q", "HEAD^{commit}"]).ok()?;
-    (still == head && on(&head) && (tip.is_empty() || on(&tip))).then_some((target, tip))
+    (still == head && on(&head) && (tip.is_empty() || on(&tip))).then_some((target, tip, head))
 }
 /// What a sync found: current, merged, conflict, skip or error (and clean, for a test merge), with what it looked at.
 #[derive(Clone, Debug, Default)]

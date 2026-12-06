@@ -291,8 +291,8 @@ and finish again.
   main, fetched just then, holds the worktree's commit and the task's branch if it is still there, the task is done,
   "Merged outside the board: <main's commit>". A fetch that fails, or anything of the task's not on main, keeps it
   failed. Main is taken only from a fetch that went through and that the remote names the same. It is cleaned up as
-  a merged pull request is, and its branch is deleted only at the commit seen on main; its worktree, off the task's
-  branch, is kept (`Kept: … (off the task's branch: what is made there was not checked)`), for you to remove. The
+  a merged pull request is, and its branch is deleted only at the commit seen on main; its worktree is kept only
+  once its HEAD is another commit than the one seen on main (`Kept: … (new work arrived during clean-up)`). The
   branch it lands on is the one its start named, else the remote's own default, asked then.
 - A waiting task whose main cannot be fetched, or that was not at rest when main moved, is held as "behind main": its row
   says so, `Ctrl+L` is refused with the reason, and the board tries again every minute until the branch really is up to

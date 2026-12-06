@@ -20,11 +20,18 @@ fn landed_itself(then: Value) -> Value {
 fn has_branch(w: &World, b: &str) -> bool { git(&w.root, &["for-each-ref", "--format=%(refname)", "refs/heads"]).lines().any(|r| r == format!("refs/heads/{b}")) }
 /// Failed as before, with its worktree and branch left as they were.
 fn wrong_branch(t: &Obj) { assert_eq!(t.s("stage"), "failed", "{}", t.s("msg")); assert_eq!(t.at("failure").s("title"), "Task is on the wrong branch"); assert!(!t.b("prMerged")); assert!(Path::new(t.s("worktree")).exists()); }
-/// Done as merged, its worktree kept: it is off the task's branch, and what is made there was not checked.
+/// Done as merged and cleaned up as a merged pull request is: worktree and branch gone.
 fn merged_outside(w: &World, id: &str) -> Obj {
     let t = done_as_merged(w, id);
-    assert!(Path::new(t.s("worktree")).exists() && t.s("msg").contains("off the task's branch"), "{}", t.s("msg"));
+    assert_eq!(git(&w.root, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1, "only your checkout is left: {}", t.s("msg"));
+    assert!(t.at("worktree").is_null() && !t.b("kept") && !has_branch(w, t.s("branch")), "cleaned up: {}", t.s("msg"));
     t
+}
+/// Done as merged, its worktree kept with the commit its teardown made: it is not what was seen on main.
+fn kept_late(w: &World, id: &str) {
+    let t = done_as_merged(w, id);
+    assert!(Path::new(t.s("worktree")).exists() && t.s("msg").contains("new work arrived during clean-up"), "{}", t.s("msg"));
+    assert_eq!(git(Path::new(t.s("worktree")), &["log", "-1", "--format=%s"]), "late");
 }
 fn done_as_merged(w: &World, id: &str) -> Obj {
     let t = settle(id);
@@ -56,13 +63,12 @@ fn work_merged_outside_the_board_on_another_branch_keeps_that_worktree() {
 
 #[test]
 fn a_teardown_that_commits_on_the_detached_head_loses_nothing() {
-    // the worktree left on a detached HEAD is kept before its teardown runs: a commit there would be on no branch
+    // the teardown's commit, on no branch, is not what was seen on main: the worktree that holds it stays
     let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never", "workspace.teardown": "touch late.txt && git add late.txt && git -c user.email=a@t -c user.name=a commit -qm late" }), ..Default::default() });
     w.script(json!({ "worker": [landed_itself(json!([]))] }));
     let id = w.add("Late commit");
     delegate(&id);
-    let t = merged_outside(&w, &id);
-    assert!(git(Path::new(t.s("worktree")), &["log", "-1", "--format=%s"]) != "late", "the teardown did not run");
+    kept_late(&w, &id);
 }
 
 #[test]
@@ -106,12 +112,12 @@ fn a_tasks_branch_that_moves_on_right_after_it_was_seen_on_main_is_kept() {
     std::fs::write(wt.join("f.txt"), "v1\n").unwrap();
     for a in [&["add", "-A"][..], &["-c", "user.email=a@t", "-c", "user.name=a", "commit", "-qm", "v1"], &["push", "-q", "origin", "HEAD:main"], &["checkout", "-q", "-b", "other"]] { git(wt, a); }
     let t = sw::runner::claim(&id, "pipeline", |t| { t.put("stage", "checking"); }).unwrap().unwrap();
-    let (target, tip) = sw::sync::landed(&t, t.s("worktree")).expect("on main");
+    let (target, tip, head) = sw::sync::landed(&t, t.s("worktree")).expect("on main");
     // the branch takes a commit of its own between the look at main and the clean-up
     let late = git(wt, &["-c", "user.email=a@t", "-c", "user.name=a", "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "late"]);
     git(wt, &["update-ref", &format!("refs/heads/{b}"), &late]);
     let mut g = sw::runner::Guard::new(&id); g.expect(&t, &[]);
-    sw::finish::landed::mark_merged(&mut g, &t, &target, &tip).unwrap();
+    sw::finish::landed::mark_merged(&mut g, &t, &target, &tip, &head).unwrap();
     sw::runner::release(&id, false);
     assert_eq!(task(&id).s("stage"), "done");
     assert_eq!(git(&w.root, &["rev-parse", &format!("refs/heads/{b}")]), late, "the branch with the new commit is kept");
@@ -260,8 +266,17 @@ fn a_teardown_that_commits_on_another_branch_of_the_worktree_loses_nothing() {
     w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], ["checkout", "-q", "-b", "other"]]))] }));
     let id = w.add("Late on other");
     delegate(&id);
-    let t = merged_outside(&w, &id);
-    assert!(git(Path::new(t.s("worktree")), &["log", "-1", "--format=%s"]) != "late", "the teardown did not run");
+    kept_late(&w, &id);
+}
+
+#[test]
+fn work_on_main_only_through_a_replace_ref_here_stays_on_the_wrong_branch() {
+    // a replace ref makes main's commit a child of the task's here: the remote's history has no such thing
+    let w = pr_world();
+    w.script(json!({ "worker": [work(json!([["fetch", "-q", "origin", "main"], ["replace", "--graft", "FETCH_HEAD", "HEAD"], ["checkout", "-q", "--detach"], ["branch", "-q", "-D", "@{-1}"]]))] }));
+    let id = w.add("Grafted");
+    delegate(&id);
+    wrong_branch(&settle(&id));
 }
 
 #[test]
