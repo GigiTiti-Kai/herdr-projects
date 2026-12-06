@@ -5,6 +5,7 @@
 //! conversation, its last words, the open findings). `limit.tokens` counts again from there; `limit.total` never
 //! does. At most `limit.handovers` times since you last carried on after a limit: then the task stops at its limit and waits for you, as it always did. Each one is a `handovers` entry of
 //! `kind: "session"` with the tokens used, and the note is kept beside the task (`handover-<n>.md`).
+use super::reached::{stopped_here, which};
 use super::run::{limit_said, total_of, used_of};
 use super::spent::{can_count, count, owe};
 use crate::agents::installed;
@@ -54,9 +55,14 @@ pub fn fresh_session(id: &str, g: &mut Guard, findings: &str, also: impl FnOnce(
     let pane = t.at("link").t("pane");
     if api.pane_get(&pane).is_none() { return Ok(false); }
     let Ok(a) = api.agent_get(&pane) else { return Ok(false) }; // herdr cannot say: nothing is stopped on a guess
-    if !its_own(&t, &api, &pane, a.as_ref()) { return Ok(false); }
+    let Some(pids) = owned_pids(&t, &api, &pane, a.as_ref()) else { return Ok(false) };
     g.check()?; // a turn that ended meanwhile goes to the finish line, and nothing is stopped
-    if a.is_some() && !api.pane_quit(&pane, 6000) && !matches!(api.agent_get(&pane), Ok(None)) { return Ok(false); }
+    if a.is_some() && !api.pids_quit(&pane, &pids, 6000) { return Ok(false); }
+    // Read to its end now that it has stopped: what it used last may take the task past `limit.total`. Then no fresh
+    // session is started, and the task stops there and waits for you.
+    let t = count(id, "agent", 10000).unwrap_or(t);
+    if let Some((_, total, all)) = which(&t).filter(|w| w.0 == "total") { stopped_here(id, "total", &total, all); return Ok(true); }
+    let used = used_of(&t).max(used);
     let seen = if a.as_ref().map(|a| a.s("agent_status") == "working").unwrap_or(false) { stood(&t) } else { String::new() }; // mid-turn only
     let before: Obj = KEPT.iter().map(|k| (k.to_string(), t.at(k).clone())).collect();
     match started(id, g, &t, (&limit, used), findings, &seen, also) {
@@ -71,14 +77,19 @@ pub fn fresh_session(id: &str, g: &mut Guard, findings: &str, also: impl FnOnce(
         }
     }
 }
-/// Is what runs in the task's pane its own agent? herdr hands a closed pane's id to the next pane opened, so the pane's
-/// terminal must be one the task's agent was seen in, and the agent there (when there is one) the one it named.
-/// Anything else is not stopped.
-fn its_own(t: &Task, api: &crate::herdr::Herdr, pane: &str, a: Option<&Value>) -> bool {
+/// Is the pane's terminal one the task's agent was seen in? herdr hands a closed pane's id to the next pane opened.
+fn own_terminal(t: &Task, api: &crate::herdr::Herdr, pane: &str) -> bool {
     let term = api.pane_get(pane).map(|p| p.t("terminal_id")).unwrap_or_default();
-    if term.is_empty() || !terminals(t).contains(&term) { return false; }
+    !term.is_empty() && terminals(t).contains(&term)
+}
+/// The processes of the task's own agent in its pane, the only ones that may be stopped: read while the pane's terminal
+/// is the agent's, before and after (a terminal that took the pane's id over in between is seen), and the agent there
+/// the one the task named. None: not its own, or herdr cannot say; then nothing is stopped.
+fn owned_pids(t: &Task, api: &crate::herdr::Herdr, pane: &str, a: Option<&Value>) -> Option<Vec<i64>> {
     let (named, there) = (t.at("link").t("agent"), a.map(|a| a.t("name")).unwrap_or_default());
-    named.is_empty() || there.is_empty() || named == there
+    if !(named.is_empty() || there.is_empty() || named == there) || !own_terminal(t, api, pane) { return None; }
+    let pids = if a.is_some() { api.front_pids(pane)? } else { vec![] };
+    own_terminal(t, api, pane).then_some(pids)
 }
 /// Where it stood in the turn it was stopped in, from its saved conversation: its own words of that turn and its
 /// to-do list (Claude Code), else its last message of that turn. Nothing of its screen.
@@ -117,6 +128,7 @@ fn started(id: &str, g: &mut Guard, t: &Task, (limit, used): (&str, f64), findin
         also(t);
     })?;
     crate::memory_wait::hold(g)?; // too little memory for its program: it waits here
+    if !own_terminal(t, &flow::task::h(t), t.at("link").s("pane")) { crate::fail!("its pane is another terminal's now"); }
     // Once its program was started, it is on the task: a turn the hook saw begin meanwhile is the fresh session's own.
     match start_agent(id, g, &prompt, None) { Err(e) if !is_aborted(&e) => return Err(e), _ => {} }
     if let Ok(t) = update_wait(id, 10000, |t| { if t.s("stage") != "working" { return Ok(Change::Keep); } t.put("msg", handover_line(&entry)); t.put("since", crate::clock::now()); t.put("workAt", crate::clock::now()); Ok(Change::Write) }) { flow::sidebar::tell_sidebar(&t); }

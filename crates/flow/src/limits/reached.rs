@@ -24,14 +24,31 @@ pub fn stop_at(id: &str, what: &str, limit: &str, used: f64, how: StopHow) -> Op
     let fresh = get(id).map(|t| t.i("freshSessions")).unwrap_or(0);
     let t = update_wait(id, 10000, move |t| {
         if t.s("stage") != "stopped" { return Ok(Change::Keep); }
-        let mut ls = obj(json!({ "what": what, "limit": limit, "role": role, "used": used, "at": now() }));
-        if how.review { ls.put("review", true); }
-        if how.ready { ls.put("ready", true); }
-        if !how.done.is_empty() { ls.put("done", how.done.clone()); }
-        if fresh > 0 && what != "time" { ls.put("freshSessions", fresh); }
-        t.put("limitStop", ls);
-        t.put("msg", format!("{}{}", stop_line(&what, &limit), if fresh > 0 && what != "time" { format!(" after {fresh} fresh session{}", if fresh == 1 { "" } else { "s" }) } else { String::new() }));
-        t.put("runCarry", Value::Null);
+        mark(t, &what, &limit, &role, used, &how, fresh);
+        Ok(Change::Write)
+    }).ok();
+    if let Some(t) = &t { crate::flow::sidebar::tell_sidebar(t); }
+    t
+}
+/// The stop's mark: what stopped it, and the row's line.
+fn mark(t: &mut Task, what: &str, limit: &str, role: &str, used: f64, how: &StopHow, fresh: i64) {
+    let mut ls = obj(json!({ "what": what, "limit": limit, "role": role, "used": used, "at": now() }));
+    if how.review { ls.put("review", true); }
+    if how.ready { ls.put("ready", true); }
+    if !how.done.is_empty() { ls.put("done", how.done.clone()); }
+    if fresh > 0 && what != "time" { ls.put("freshSessions", fresh); }
+    t.put("limitStop", ls);
+    t.put("msg", format!("{}{}", stop_line(what, limit), if fresh > 0 && what != "time" { format!(" after {fresh} fresh session{}", if fresh == 1 { "" } else { "s" }) } else { String::new() }));
+    t.put("runCarry", Value::Null);
+}
+/// The same stop for a task whose agent the caller has ended already (limits/fresh.rs: the agent stopped for a fresh
+/// session, and its last tokens took the task past `limit.total`). The runner that calls it is not stopped with it.
+pub fn stopped_here(id: &str, what: &str, limit: &str, used: f64) -> Option<Task> {
+    let fresh = get(id).map(|t| t.i("freshSessions")).unwrap_or(0);
+    let t = update_wait(id, 10000, |t| {
+        t.put("stage", "stopped"); t.put("stoppedAt", now()); t.put("turnOpen", false);
+        for k in ["expectedWake", "watch", "mergeIntent", "waiting"] { t.put(k, Value::Null); }
+        mark(t, what, limit, "agent", used, &StopHow::default(), fresh);
         Ok(Change::Write)
     }).ok();
     if let Some(t) = &t { crate::flow::sidebar::tell_sidebar(t); }

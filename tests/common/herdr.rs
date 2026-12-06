@@ -42,6 +42,8 @@ impl Fake for FakeHerdr {
     fn kill(&self, pid: i64) {
         let mut st = self.st.borrow_mut();
         arr(&mut st, "killed").push(json!(pid));
+        // `onKill`: a line its program still writes to its conversation as it is ended, once
+        if let Some(k) = st.as_object_mut().unwrap().remove("onKill") { use std::io::Write; let _ = std::fs::OpenOptions::new().append(true).open(k.s("file")).and_then(|mut f| f.write_all(format!("{}\n", k.at("line")).as_bytes())); }
         for p in st["panes"].as_array_mut().unwrap() { if p.at("agent").i("pid") == pid { p["agent"] = Value::Null; } }
     }
     /// 2 and 3 run until they are ended

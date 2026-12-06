@@ -14,8 +14,9 @@ fn line(file: &Path, o: Value) { use std::io::Write; if let Some(d) = file.paren
 fn turn(file: &Path, tokens: i64) {
     let at = sw::clock::now();
     line(file, json!({ "type": "user", "uuid": format!("u{at}"), "timestamp": sw::clock::iso(at - 1000), "message": { "role": "user", "content": "Go on." } }));
-    line(file, json!({ "type": "assistant", "uuid": format!("a{at}"), "timestamp": sw::clock::iso(at), "message": { "id": format!("msg_{at}"), "role": "assistant", "stop_reason": "end_turn", "usage": { "input_tokens": 10, "cache_creation_input_tokens": 20, "cache_read_input_tokens": tokens - 40, "output_tokens": 10 }, "content": [{ "type": "text", "text": "Done." }] } }));
+    line(file, reply(at, tokens));
 }
+fn reply(at: i64, tokens: i64) -> Value { json!({ "type": "assistant", "uuid": format!("a{at}"), "timestamp": sw::clock::iso(at), "message": { "id": format!("msg_{at}"), "role": "assistant", "stop_reason": "end_turn", "usage": { "input_tokens": 10, "cache_creation_input_tokens": 20, "cache_read_input_tokens": tokens - 40, "output_tokens": 10 }, "content": [{ "type": "text", "text": "Done." }] } }) }
 /// What it did and means to do next in the turn it is on, with its to-do list, as Claude Code writes them.
 fn stands(file: &Path) {
     let at = sw::clock::now();
@@ -155,6 +156,30 @@ fn a_turn_of_yours_or_one_that_already_ended_is_not_cut_short() {
     sw::limits::fresh::fresh_job(&id);
     let t = settle(&id);
     assert_eq!((starts(&w).len(), sessions(&t).len(), sw::store::marks::pending_events(&t).len()), (2, 1, 0), "{}", t.at("failure"));
+}
+
+#[test]
+fn a_terminal_that_takes_the_pane_over_as_its_processes_are_read_is_not_touched() {
+    let w = world();
+    let id = at_work(&w, json!({ "limit.tokens": "500k" }), json!([]));
+    spends(&w, &id, 1, 450000);
+    let pane = task(&id).at("link").t("pane");
+    w.patch(|s| { for x in s["panes"].as_array_mut().unwrap() { if x.s("pane_id") == pane { x["swapOnInfo"] = json!("term_swapped"); } } });
+    tick(&w, 1);
+    settle(&id);
+    assert_eq!((w.state().arr("killed").to_vec(), starts(&w).len(), handovers(&task(&id)).len()), (vec![], 1, 0));
+}
+
+#[test]
+fn what_the_agent_writes_as_it_is_stopped_counts_and_past_limit_total_no_fresh_session_starts() {
+    let w = world();
+    let id = at_work(&w, json!({ "limit.tokens": "500k", "limit.total": "480k" }), json!([]));
+    let file = spends(&w, &id, 1, 430000);
+    w.patch(|s| s["onKill"] = json!({ "file": file.display().to_string(), "line": reply(sw::clock::now() + 1, 60000) }));
+    tick(&w, 1);
+    let t = settle(&id);
+    assert_eq!((t.t("stage"), t.t("msg"), t.at("limitStop").t("what"), t.at("limitStop").f("used")), ("stopped".into(), "stopped at 480k tokens in all".into(), "total".into(), 490000.0), "{}", t.at("failure"));
+    assert_eq!((starts(&w).len(), handovers(&t).len(), row(&id).t("state")), (1, 0, "blocked".into()), "no fresh session: the task waits for you");
 }
 
 #[test]

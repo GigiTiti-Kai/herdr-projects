@@ -1,0 +1,1 @@
+w|w| w.0 == "total") { stopped_here(id, "total", &total, all); return Ok(true); }

@@ -16,6 +16,8 @@ pub fn pane(st: &mut Value, verb: &str, arg2: &str, argv: &[String], flag: &dyn 
             if st.b("processInfoFails") { return fail("timeout", "timed out"); }
             if flag("--pane").and_then(|id| find(st, &id)).is_some_and(|i| st["panes"][i].b("infoFails")) { return fail("timeout", "timed out"); }
             let Some(pi) = flag("--pane").and_then(|id| find(st, &id)) else { return fail("pane_not_found", "pane not found") };
+            // `swapOnInfo`: another terminal, with an agent of its own, takes the pane's id over as it is asked
+            if let Some(term) = st["panes"][pi].so("swapOnInfo").map(String::from) { let p = &mut st["panes"][pi]; p["terminal_id"] = json!(term); p["agent"] = json!({ "kind": "claude", "name": "someone-else", "status": "working", "pid": 55123 }); p.as_object_mut().unwrap().remove("swapOnInfo"); }
             let p = &st["panes"][pi];
             let shell = 4194400;
             // The agent is pid 1, with a process under it. `tool`: a command in a group of its own (not listed); in its own
