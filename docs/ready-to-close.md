@@ -2,9 +2,9 @@
 
 **A task that is done, leaves you nothing, and still has its agent's pane open stands under its own heading, `ready to
 close`.** Nothing of it is left to do: its work is merged (or finished with nothing to merge), its closing note leaves
-you nothing, and its agent is at rest. Archive the task whenever you like: archiving runs the board's clean-up, which
-still keeps its space while something runs in it ([when a task is done](how-work-gets-done.md#when-a-task-is-done)).
-Or exit its agent yourself.
+you nothing, and its agent is at rest. Archive the task, or exit its agent yourself, whenever you like. Archiving
+closes its space at once, with whatever runs in it: unlike the board's own clean-up, it does not wait for a command its
+agent left running there (the task's line then says what still runs). Look first if you set something going in it.
 
 ```
  ▾ working
