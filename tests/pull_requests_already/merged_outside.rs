@@ -141,6 +141,20 @@ fn while_its_head_is_locked_for_removal_no_commit_lands_on_the_worktree() {
 }
 
 #[test]
+fn a_repo_whose_refs_are_no_files_takes_no_head_lock_so_its_worktree_is_kept() {
+    // reftable: git does not take HEAD.lock to move HEAD, so a lock file would hold nothing back
+    let w = pr_world();
+    w.script(json!({ "worker": [{ "note": "Which one?" }] }));
+    let id = w.add("Reftable");
+    delegate(&id);
+    let t = settle(&id);
+    git(&w.root, &["config", "extensions.refStorage", "reftable"]);
+    let held = sw::land::head_lock::hold(Path::new(t.s("worktree")));
+    let _ = std::process::Command::new("git").current_dir(&w.root).args(["config", "--unset", "extensions.refStorage"]).status();
+    assert!(held.is_none());
+}
+
+#[test]
 fn a_detached_worktree_whose_work_is_not_on_main_stays_on_the_wrong_branch() {
     let w = pr_world();
     w.script(json!({ "worker": [work(json!([["checkout", "-q", "--detach"]]))] }));
