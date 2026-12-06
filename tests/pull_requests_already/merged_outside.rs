@@ -12,16 +12,16 @@ use super::{on_main, pr_world, work};
 
 /// The agent merges its own work on GitHub, the way `/land` does: main takes the commit, the worktree is left
 /// detached and the task's branch deleted (FLS-111, FLS-112). `then`: what it does after.
-fn landed_itself(then: Value) -> Value {
+pub(super) fn landed_itself(then: Value) -> Value {
     let mut steps = vec![json!(["push", "-q", "origin", "HEAD:main"]), json!(["checkout", "-q", "--detach"]), json!(["branch", "-q", "-D", "@{-1}"])];
     steps.extend(then.as_array().cloned().unwrap_or_default());
     work(Value::Array(steps))
 }
 fn has_branch(w: &World, b: &str) -> bool { git(&w.root, &["for-each-ref", "--format=%(refname)", "refs/heads"]).lines().any(|r| r == format!("refs/heads/{b}")) }
 /// Failed as before, with its worktree and branch left as they were.
-fn wrong_branch(t: &Obj) { assert_eq!(t.s("stage"), "failed", "{}", t.s("msg")); assert_eq!(t.at("failure").s("title"), "Task is on the wrong branch"); assert!(!t.b("prMerged")); assert!(Path::new(t.s("worktree")).exists()); }
+pub(super) fn wrong_branch(t: &Obj) { assert_eq!(t.s("stage"), "failed", "{}", t.s("msg")); assert_eq!(t.at("failure").s("title"), "Task is on the wrong branch"); assert!(!t.b("prMerged")); assert!(Path::new(t.s("worktree")).exists()); }
 /// Done as merged and cleaned up as a merged pull request is: worktree and branch gone.
-fn merged_outside(w: &World, id: &str) -> Obj {
+pub(super) fn merged_outside(w: &World, id: &str) -> Obj {
     let t = done_as_merged(w, id);
     assert_eq!(git(&w.root, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1, "only your checkout is left: {}", t.s("msg"));
     assert!(t.at("worktree").is_null() && !t.b("kept") && !has_branch(w, t.s("branch")), "cleaned up: {}", t.s("msg"));
@@ -124,6 +124,23 @@ fn a_tasks_branch_that_moves_on_right_after_it_was_seen_on_main_is_kept() {
 }
 
 #[test]
+fn while_its_head_is_locked_for_removal_no_commit_lands_on_the_worktree() {
+    let w = pr_world();
+    w.script(json!({ "worker": [{ "note": "Which one?" }] }));
+    let id = w.add("Locked");
+    delegate(&id);
+    let t = settle(&id);
+    let wt = Path::new(t.s("worktree"));
+    git(wt, &["checkout", "-q", "--detach"]);
+    let commit = || std::process::Command::new("git").current_dir(wt).args(["-c", "user.email=a@t", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "late"]).status().unwrap().success();
+    let held = sw::land::head_lock::hold(wt).expect("taken");
+    assert!(sw::land::head_lock::hold(wt).is_none(), "one holder");
+    assert!(!commit(), "git cannot move HEAD meanwhile");
+    drop(held);
+    assert!(commit(), "and can once it is let go");
+}
+
+#[test]
 fn a_detached_worktree_whose_work_is_not_on_main_stays_on_the_wrong_branch() {
     let w = pr_world();
     w.script(json!({ "worker": [work(json!([["checkout", "-q", "--detach"]]))] }));
@@ -156,98 +173,6 @@ fn a_remote_tracking_main_no_fetch_wrote_is_not_taken_for_main() {
     let id = w.add("Not fetched");
     delegate(&id);
     wrong_branch(&settle(&id));
-}
-
-#[test]
-fn work_on_main_when_the_remotes_own_default_is_another_branch_stays_on_the_wrong_branch() {
-    // no origin/HEAD here and a start from your checkout: "main" would be a guess, and the remote's default is trunk
-    let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never", "workspace.from": "here" }), ..Default::default() });
-    let bare = w.base.join("origin.git");
-    git(&w.root, &["push", "-q", "origin", "main:trunk"]);
-    git(&bare, &["symbolic-ref", "HEAD", "refs/heads/trunk"]);
-    let _ = std::process::Command::new("git").current_dir(&w.root).args(["update-ref", "-d", "refs/remotes/origin/HEAD"]).status();
-    w.script(json!({ "worker": [landed_itself(json!([]))] }));
-    let id = w.add("Trunk");
-    delegate(&id);
-    wrong_branch(&settle(&id));
-}
-
-#[test]
-fn work_on_main_when_an_unnamed_start_guessed_main_and_the_remotes_default_is_trunk_stays_on_the_wrong_branch() {
-    // a start that named no branch, with no origin/HEAD here: its origin/main is a guess, not the remote's default
-    let w = pr_world();
-    let bare = w.base.join("origin.git");
-    git(&w.root, &["push", "-q", "origin", "main:trunk"]);
-    git(&bare, &["symbolic-ref", "HEAD", "refs/heads/trunk"]);
-    let _ = std::process::Command::new("git").current_dir(&w.root).args(["update-ref", "-d", "refs/remotes/origin/HEAD"]).status();
-    w.script(json!({ "worker": [{ "note": "Which one?" }] }));
-    let id = w.add("Guessed main");
-    delegate(&id);
-    assert_eq!(settle(&id).s("stage"), "asks");
-    // what a start saves when the remote's default could not be read (delegate/from.rs)
-    sw::store::tasks::update(&id, |t| { t.put("from", "origin/main"); t.put("fromNamed", false); Ok(sw::store::tasks::Change::Write) }).unwrap();
-    w.script(json!({ "worker": [landed_itself(json!([]))] }));
-    sw::actions::talk::tell(&id, "The first one.", false).unwrap();
-    wrong_branch(&settle(&id));
-}
-
-#[test]
-fn work_on_main_of_a_task_started_from_develop_before_from_named_was_saved_stays_on_the_wrong_branch() {
-    // a start saved before `fromNamed`: origin/develop is a name, not a guess, and the work is only on main
-    let w = pr_world();
-    git(&w.root, &["push", "-q", "origin", "main:develop"]);
-    git(&w.root, &["fetch", "-q", "origin"]);
-    w.script(json!({ "worker": [{ "note": "Which one?" }] }));
-    let id = w.add("Legacy develop");
-    delegate(&id);
-    assert_eq!(settle(&id).s("stage"), "asks");
-    sw::store::tasks::update(&id, |t| { t.put("from", "origin/develop"); t.del("fromNamed"); Ok(sw::store::tasks::Change::Write) }).unwrap();
-    w.script(json!({ "worker": [landed_itself(json!([]))] }));
-    sw::actions::talk::tell(&id, "The first one.", false).unwrap();
-    wrong_branch(&settle(&id));
-}
-
-/// A task started from master before `fromNamed` was saved, in a repo whose remote default is trunk; its work is pushed
-/// to `onto` only. Whichever it is on, the task cannot tell where it lands.
-fn legacy_master(onto: &str) -> (World, String) {
-    let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never", "workspace.from": "master" }), ..Default::default() });
-    for b in ["master", "trunk"] { git(&w.root, &["push", "-q", "origin", &format!("main:{b}")]); }
-    git(&w.base.join("origin.git"), &["symbolic-ref", "HEAD", "refs/heads/trunk"]);
-    w.script(json!({ "worker": [{ "note": "Which one?" }] }));
-    let id = w.add("Legacy master");
-    delegate(&id);
-    assert_eq!(settle(&id).s("stage"), "asks");
-    sw::store::tasks::update(&id, |t| { t.put("from", "origin/master"); t.del("fromNamed"); Ok(sw::store::tasks::Change::Write) }).unwrap();
-    w.script(json!({ "worker": [work(json!([["push", "-q", "origin", format!("HEAD:{onto}")], ["checkout", "-q", "--detach"], ["branch", "-q", "-D", "@{-1}"]]))] }));
-    sw::actions::talk::tell(&id, "The first one.", false).unwrap();
-    (w, id)
-}
-
-#[test]
-fn a_task_started_from_master_before_from_named_was_saved_is_not_done_on_the_remotes_default() {
-    let (_w, id) = legacy_master("trunk");
-    wrong_branch(&settle(&id));
-}
-
-#[test]
-fn a_task_started_from_master_before_from_named_was_saved_cannot_tell_and_stays_on_the_wrong_branch() {
-    // its origin/master may have been a guess or a name, and today's workspace.from may not be what it started with
-    let (_w, id) = legacy_master("master");
-    wrong_branch(&settle(&id));
-}
-
-#[test]
-fn a_task_started_from_main_before_from_named_was_saved_is_done_when_main_is_the_remotes_default() {
-    // name or guess, both are main here: no doubt where it lands
-    let w = pr_world();
-    w.script(json!({ "worker": [{ "note": "Which one?" }] }));
-    let id = w.add("Legacy main");
-    delegate(&id);
-    assert_eq!(settle(&id).s("stage"), "asks");
-    sw::store::tasks::update(&id, |t| { t.put("from", "origin/main"); t.del("fromNamed"); Ok(sw::store::tasks::Change::Write) }).unwrap();
-    w.script(json!({ "worker": [landed_itself(json!([]))] }));
-    sw::actions::talk::tell(&id, "The first one.", false).unwrap();
-    merged_outside(&w, &id);
 }
 
 #[test]

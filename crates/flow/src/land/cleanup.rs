@@ -154,6 +154,8 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
         if in_use() { return used(); }
         if !flow::git::dirty(Path::new(wt)).is_empty() { return keep(format!("{wt_short} (uncommitted changes)")); }
         if moved() { return keep(format!("{wt_short} (new work arrived during clean-up)")); }
+        // Merged outside the board: its HEAD is locked from this last look to its removal, so no commit slips in.
+        let _held = if t.b("mergedOutside") { match super::head_lock::hold(Path::new(wt)) { Some(l) => Some(l), None => return keep(format!("{wt_short} (a git is at work in it)")) } } else { None };
         if unheld() { return keep(format!("{wt_short} (new work arrived during clean-up)")); }
         ends = super::cleanup_ends::before_removal(t); // what it left running from its folders goes first
         let removed = (|| -> crate::err::Res<()> {

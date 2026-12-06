@@ -10,6 +10,8 @@ use sw::json::*;
 
 /// Work merged outside the board, its worktree left detached by a merge of the agent's own (FLS-111).
 mod merged_outside;
+/// The branch such work lands on.
+mod merged_outside_onto;
 
 fn pr_world() -> World { world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never" }), ..Default::default() }) }
 fn says(id: &str) -> String { sw::shown::row_says::sentence(&row(id)).text() }
