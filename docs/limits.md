@@ -74,8 +74,10 @@ A long conversation costs more with every step: each request reads the whole con
   out, and the note says how many and where its whole conversation is), its last message before, and the open
   findings. Nothing of its screen goes in it. The note is kept beside the task, `handover-<n>.md` in its folder.
 - **Only its own agent**: the processes stopped are those read while the pane's terminal is the one its agent was seen
-  in, and only while the agent's own program is what is in front: a command of yours in front of an agent stopped
-  with Ctrl-Z is left alone, and so is anything that runs while herdr shows no agent there. When another terminal has
+  in, and only while the agent's own program leads what is in front (by its name or the program it runs, such as
+  `claude` or `node …/codex`; a word elsewhere on a command line does not count): a command of yours in front of an
+  agent stopped with Ctrl-Z is left alone, whatever its arguments, and so is anything that runs while herdr shows no
+  agent there. When another terminal has
   the pane's id, nothing is stopped and nothing happens. Every one of them must have
   ended before anything new starts; one that does not end fails the task (`Could not stop the agent for a fresh
   session`). The start looks again before each step that types or starts something in the pane, and the note goes only

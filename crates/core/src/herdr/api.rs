@@ -97,15 +97,21 @@ impl Herdr {
         let shell = i.i("shell_pid");
         Some(i.arr("foreground_processes").iter().map(|p| p.i("pid")).filter(|p| *p > 1 && *p != shell).collect())
     }
-    /// The pane's foreground but its shell: (whether the program `program` is among it, by its name or a word of its
-    /// command line such as `node …/codex`; their pids). None when herdr does not say.
+    /// The pane's foreground but its shell: (whether the leader of its group is the program `program`, their pids). The
+    /// leader is it when its name or the program it runs is `program` (`claude`, `/usr/bin/claude`, or `node …/codex`
+    /// under a script runner); a word elsewhere on its command line is not. None when herdr does not say.
     pub fn front_of(&self, id: &str, program: &str) -> Option<(bool, Vec<i64>)> {
         let i = self.process_info(id)?;
-        let shell = i.i("shell_pid");
+        let (shell, lead) = (i.i("shell_pid"), i.i("foreground_process_group_id"));
         let front: Vec<&Value> = i.arr("foreground_processes").iter().filter(|p| p.i("pid") > 1 && p.i("pid") != shell).collect();
-        let base = |s: &str| s.rsplit('/').next().unwrap_or(s).to_string();
-        let is_it = |p: &&Value| p.s("name") == program || p.arr("argv").iter().any(|a| base(a.s("")) == program || a.as_str().map(base).as_deref() == Some(program));
-        Some((front.iter().any(is_it), front.iter().map(|p| p.i("pid")).collect()))
+        let base = |v: &Value| v.as_str().map(|s| s.rsplit('/').next().unwrap_or(s).to_string()).unwrap_or_default();
+        let runs = |p: &Value| {
+            let argv = p.arr("argv");
+            let first = argv.first().map(base).unwrap_or_default();
+            p.s("name") == program || first == program || (["node", "bun", "deno"].contains(&first.as_str()) && argv.get(1).map(base).as_deref() == Some(program))
+        };
+        let it = front.iter().any(|p| p.i("pid") == lead && runs(p));
+        Some((it, front.iter().map(|p| p.i("pid")).collect()))
     }
     /// Have these processes ended: none of them in the pane's foreground any more, and none alive on this machine (a
     /// test's herdr answers for the first only). Herdr not saying is not ended.

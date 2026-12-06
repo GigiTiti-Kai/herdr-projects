@@ -23,7 +23,7 @@ fn stands(file: &Path) {
     line(file, json!({ "type": "assistant", "uuid": format!("p{at}"), "timestamp": sw::clock::iso(at), "message": { "id": format!("msg_p{at}"), "role": "assistant", "usage": { "input_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 0 }, "content": [{ "type": "text", "text": "The parser is done; next come its tests." }, { "type": "tool_use", "id": format!("t{at}"), "name": "TodoWrite", "input": { "todos": [{ "content": "Write the parser", "status": "completed" }, { "content": "Test the parser", "status": "pending" }] } }] } }));
 }
 fn at_work(w: &World, settings: Value, reviewer: Value) -> String {
-    w.patch(|s| s["pids"] = json!(true)); // its agents are processes the board can end
+    w.patch(|s| { s["pids"] = json!(true); s["agentLeads"] = json!(true); }); // its agents are processes the board can end, each leading its group
     w.script(json!({ "worker": vec![json!({ "status": "working" }); 8], "reviewer": reviewer }));
     let id = w.add("Long work");
     delegate_with(&id, settings);
@@ -253,16 +253,21 @@ fn past_limit_total_only_the_agent_herdr_shows_is_ended_and_it_is_marked_stopped
     set("frontPid", json!(77)); set("agent", Value::Null);
     tick(&w, 1);
     assert_eq!((settle(&id).s("stage"), w.state().arr("killed").to_vec()), ("working", vec![]));
-    // its agent stopped with Ctrl-Z, a command of yours in front of it: herdr still names the agent, nothing is ended
+    // its agent stopped with Ctrl-Z, a command of yours in front of it: herdr still names the agent, nothing is ended,
+    // also when the agent's name is a word of that command's line
     set("agent", agent.clone()); set("frontName", json!("sleep"));
     tick(&w, 2);
     assert_eq!((settle(&id).s("stage"), w.state().arr("killed").to_vec()), ("working", vec![]));
+    set("frontName", json!("python3")); set("frontArgv", json!(["python3", "sleep.py", "claude"]));
+    tick(&w, 3);
+    assert_eq!((settle(&id).s("stage"), w.state().arr("killed").to_vec()), ("working", vec![]));
+    set("frontArgv", Value::Null);
     // the agent in front again, and it does not end: nothing is marked, and the next pass tries again
     set("agent", json!({ "kind": "claude", "name": agent.t("name"), "status": "working", "pid": 77 })); set("frontName", json!("claude"));
-    tick(&w, 3);
+    tick(&w, 4);
     assert_eq!(settle(&id).s("stage"), "working");
     set("frontPid", Value::Null); set("frontName", Value::Null); set("agent", agent);
-    tick(&w, 4);
+    tick(&w, 5);
     assert_eq!((settle(&id).s("stage"), task(&id).t("msg")), ("stopped", "stopped at 400k tokens in all".to_string()));
 }
 

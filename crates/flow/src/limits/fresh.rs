@@ -101,8 +101,8 @@ pub(crate) fn owned_pids(t: &Task, api: &crate::herdr::Herdr, pane: &str, a: Opt
     let (named, there) = (t.at("link").t("agent"), a.map(|a| a.t("name")).unwrap_or_default());
     if !(named.is_empty() || there.is_empty() || named == there) { return None; }
     let term = own_terminal(t, api, pane)?;
-    // Only the agent's program in front, with what runs in its group: never a command of yours that is in front while
-    // the agent waits stopped behind it (Ctrl-Z), nor a shell's.
+    // Only when the leader of what is in front is the agent's program, with what runs in its group: never a command of
+    // yours that is in front while the agent waits stopped behind it (Ctrl-Z), whatever its arguments, nor a shell's.
     let (agent_in_front, pids) = api.front_of(pane, crate::agents::kinds::program(t.s("agent")))?;
     if a.is_some() && !agent_in_front { return None; } // its agent is not what is in front
     if a.is_none() && !pids.is_empty() { return None; } // no agent, and something runs: not the board's
