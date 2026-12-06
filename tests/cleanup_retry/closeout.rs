@@ -13,20 +13,20 @@ use sw::store::tasks::{update, Change};
 
 /// What it never takes for leave to close.
 mod guards;
-/// What keeps the space after `/exit` went in.
-mod after_exit;
-/// A done task whose note leaves you something: its closeout waits for your archive.
-mod left_for_you;
-/// The reviewer's round 15 probes: a directory git cannot read, a link turned into a file of the same text.
-mod round15;
-/// The reviewer's round 16 probes: a tracked file git is told to overlook.
-mod round16;
 /// Whether its input box is empty, read from real screens of Claude Code and Codex.
 mod input_box;
 /// What Codex does differently: the skill it was asked for, put in as a message of its own.
 mod codex;
+/// What keeps the space after `/exit` went in.
+mod after_exit;
+/// A done task whose note leaves you something: its closeout waits for your archive.
+mod left_for_you;
 /// Closing a done task by your ask: the closeout and the clean-up whatever the settings say, then the archive.
 mod close;
+/// The reviewer's round 15 probes: a directory git cannot read, a link turned into a file of the same text.
+mod round15;
+/// The reviewer's round 16 probes: a tracked file git is told to overlook.
+mod round16;
 
 const SAFE: &str = "Saved: accepted.\nsafe to Exit";
 const LATE: i64 = 11 * 60 * 1000;

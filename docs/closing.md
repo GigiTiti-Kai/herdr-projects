@@ -4,8 +4,8 @@
 
 1. its agent gets the [record-only closeout](closeout.md): `/session-close` (`$session-close` for Codex) that ships,
    pushes, merges and deletes nothing, and saves its record in Agent Memory. Then the agent is told to `/exit`;
-2. its worktree goes, once its work is merged and nothing in it is unsaved, and so does its branch, only once git calls
-   it merged (`git branch -d`, never `-D` unless the board itself saw that exact commit merged);
+2. its worktree goes, once its work is merged and nothing in it is unsaved, and so does its branch, as the board's own
+   clean-up removes them: never a commit that landed nowhere (a branch that moved past what was merged is kept);
 3. its space closes;
 4. it is archived.
 
@@ -28,7 +28,8 @@ does meanwhile, and its line says what it waits for (`Closeout not through yet: 
   archiving keeps everything, and restoring it brings the row back.
 - **What cannot be proved closes nothing.** Each step of the closeout is proved apart, as for the board's own closeout:
   its save accepted, its own `safe to Exit`, its process ended, its shell at its prompt. When one cannot be proved the
-  task says so (`closeout 未確認: …`), nothing more is typed, and it is not archived.
+  task says so (`closeout 未確認: …`), nothing more is typed, it is not archived, and the close is over: `Ctrl+A` on it
+  again closes it again from where it stood (nothing typed twice), or archive it at once.
 - **An agent that closed itself out already** (its own `session-close` in its last turn) saves nothing new when asked
   again. A save Agent Memory accepted during that last turn counts, so it is not held for want of a new one.
 - **No agent in its pane** (it exited by itself): nothing is typed, and the clean-up goes on. A command still running at
@@ -40,8 +41,9 @@ does meanwhile, and its line says what it waits for (`Closeout not through yet: 
 its closeout?` `y` archives it at once, as `Ctrl+A` always did: its space closes with whatever runs in it, and its
 worktree stays. From the shell: `herdr-projects archive <id> --now`. A held closeout is archived the same way.
 
-On any other task `Ctrl+A` archives at once, as before: one that is not done, one with no pane of its own, another
-machine's task, and in the archive it restores. `herdr-projects archive <id>`, `archive --done` and archiving a whole
+On any other task `Ctrl+A` archives at once, as before: one that is not done, one with no pane of its own (or a pane
+herdr does not show open), one whose agent herdr cannot place (a dialog, status unknown), another machine's task, and in
+the archive it restores. `herdr-projects archive <id>`, `archive --done` and archiving a whole
 project archive at once too, and never type into an agent.
 
 ## Claude Code and Codex

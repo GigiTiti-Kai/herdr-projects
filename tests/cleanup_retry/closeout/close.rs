@@ -59,6 +59,10 @@ fn a_save_older_than_its_last_turn_proves_nothing_and_without_one_nothing_is_clo
     pass(&w, t.s("id"));
     assert_eq!(exits(&w, &t), 0, "{}", task(t.s("id")).s("msg"));
     assert!(open(&w, &task(t.s("id"))) && !task(t.s("id")).b("archivedAt"));
+    sw::clock::advance(LATE);
+    pass(&w, t.s("id"));
+    held(&task(t.s("id")), "Agent Memory has no accepted job for its session");
+    assert!(!task(t.s("id")).b("archivedAt"));
     set_fake(None);
 }
 
@@ -99,7 +103,11 @@ fn a_closeout_held_archives_nothing_and_archiving_it_at_once_is_still_there() {
     passes(&w, t.s("id"));
     let c = task(t.s("id"));
     held(&c, "its reply gives no Exit decision");
-    assert!(!c.b("archivedAt"));
+    assert!(!c.b("archivedAt") && !closing(&c), "a held close is over: nothing archives it");
+    // asked again: it goes on from its record, nothing typed twice, and is held again for the same reply
+    close(t.s("id")).unwrap();
+    held(&task(t.s("id")), "its reply gives no Exit decision");
+    assert_eq!((closeouts(&w, &t), exits(&w, &t)), (2, 0), "its own one and the board's, once");
     let a = sw::actions::archive::archive_now(t.s("id")).unwrap();
     assert!(a.b("archivedAt") && !open(&w, &a) && Path::new(t.s("worktree")).exists(), "archived at once, its worktree kept");
     set_fake(None);
@@ -121,7 +129,7 @@ fn only_a_done_task_is_closed_and_one_that_is_closing_drops_its_mark_when_it_lea
 }
 
 #[test]
-fn with_workspace_cleanup_off_its_branch_goes_only_once_git_calls_it_merged_and_it_is_archived_all_the_same() {
+fn with_workspace_cleanup_off_a_squash_merged_branch_the_board_did_not_note_is_kept_and_the_task_archived() {
     let w = world();
     let t = done(&w, 66, SAFE, false);
     let id = t.t("id");
@@ -149,4 +157,21 @@ fn its_pane_gone_nothing_is_typed_or_waited_for_and_it_is_cleaned_up_and_archive
     passes(&w, t.s("id"));
     let c = task(t.s("id"));
     assert!(c.b("archivedAt") && !Path::new(t.s("worktree")).exists(), "{}", c.s("msg"));
+}
+
+#[test]
+fn words_left_in_its_box_hold_it_before_anything_is_typed_and_once_cleared_it_closes() {
+    let w = world();
+    let t = done(&w, 68, SAFE, true);
+    let id = t.t("id");
+    fixed(Ok(vec![job("own", t.s("worktree"), sw::clock::now() - 1)]));
+    pane(&w, &t, |p| p["agent"]["screen"] = json!("Done.\n────\n❯ half a thought\n────"));
+    close(&id).unwrap();
+    held(&task(&id), "words wait unsent in its input box");
+    assert_eq!(closeouts(&w, &t), 1, "only its own");
+    pane(&w, &t, |p| p["agent"]["screen"] = json!("Done.\n────\n❯ \n────"));
+    let (c, _) = close(&id).unwrap();
+    assert!(closing(&c) && !sw::land::closeout::was_held(&c), "{}", c.s("msg"));
+    assert_eq!(closeouts(&w, &t), 2);
+    set_fake(None);
 }

@@ -23,6 +23,11 @@ pub fn close(id: &str) -> Res<(Task, String)> {
     let at = crate::clock::now();
     update_wait(&id, 10000, |c| {
         c.put("closeNow", at); c.put("archiveAfterTidy", at);
+        // Held before: asked again, it goes on from its record (nothing typed twice); one that never typed anything waits
+        // anew from now.
+        let kept: Vec<Value> = c.arr("kept").iter().filter(|k| !k.as_str().is_some_and(|k| k.starts_with(crate::land::closeout::HELD))).cloned().collect();
+        if kept.is_empty() { c.del("kept"); } else { c.put("kept", kept); }
+        if c.at("closeout").is_object() && c.at("closeout").s("phase").is_empty() { for k in ["waitFrom", "failed"] { c.obj_mut("closeout").remove(k); } }
         // One the board was not cleaning up (`workspace.cleanup` off, or cleaned before): its branch only once merged.
         if !c.at("tidy").is_object() { let m = crate::flow::spaces::tidy_mark(c, "merged", ""); c.put("tidy", m.unwrap_or(Value::Null)); }
         Ok(Change::Write)

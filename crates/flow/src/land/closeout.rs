@@ -247,7 +247,9 @@ pub fn gate(t: &Task) -> Gate {
     let id = t.s("id");
     // With no agent in its pane before anything went in (or no such pane any more), there is no one to close out: the
     // clean-up looks at its space.
-    if asked && t.at("closeout").s("phase").is_empty() && (matches!(h(t).agent_get(t.at("link").s("pane")), Ok(None)) || pane_gone(&h(t), t.at("link").s("pane")) == Some(true)) { return Gate::Go; }
+    let phase = t.at("closeout").s("phase");
+    if asked && phase.is_empty() && matches!(h(t).agent_get(t.at("link").s("pane")), Ok(None)) { return Gate::Go; }
+    if asked && (phase.is_empty() || phase == "agent_exited") && pane_gone(&h(t), t.at("link").s("pane")) == Some(true) { return Gate::Go; }
     // A park that never got as far as its agent's exit proves nothing for this closeout: it starts anew (park.rs).
     let t = &if super::park::unfinished(t) { super::park::drop_record(id); crate::store::tasks::get(id).unwrap_or_else(|| t.clone()) } else { t.clone() };
     let Some(w) = who_of(t) else { return held("its worktree cannot be read, so whether its work moved cannot be told; archive the task to close its space") };
@@ -267,6 +269,8 @@ pub fn hold(id: &str, same: &dyn Fn(&Task) -> bool, g: &Gate) {
         c.obj_mut("closeout").put("was", was.clone());
         c.put("msg", format!("{}{}{line}.", was, if was.is_empty() { "" } else if was.ends_with('.') { " " } else { ". " }));
         if matches!(g, Gate::Held(_)) { c.put("tidy", Value::Null); c.put("kept", json!([line])); }
+        // A close you asked for is over once held: nothing archives it; asked again, it starts from its record.
+        if matches!(g, Gate::Held(_)) && c.b("closeNow") { c.del("closeNow"); c.del("archiveAfterTidy"); }
         Ok(Change::Write)
     });
 }

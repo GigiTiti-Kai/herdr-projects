@@ -185,6 +185,7 @@ fn run_one(job: Job) -> Done {
             Job::Close { id, name } => {
                 let (t, _) = crate::actions::close::close(&id)?;
                 if t.b("archivedAt") { Done::say(format!("Closed {name} and archived it. {}", t.s("msg")), Ink::Green).and(Then::Left(id)) }
+                else if crate::land::closeout::was_held(&t) { Done::say(format!("{name} was not closed: {}", t.arr("kept").first().map(text).unwrap_or_default()), Ink::Yellow) }
                 else { Done::say(format!("Closing {name}: its agent saves its record and exits, then its worktree (once merged, with nothing unsaved) and its space go, and it is archived. {} again archives it at once.", crate::board::keys::key_name("archive")), Ink::Muted) }
             }
             Job::ArchiveProject { repo, said } => { let (r, _) = crate::actions::archive_project::archive_project(&repo)?; Done::say(format!("{r}{said}"), if r.contains("Still on the board") { Ink::Yellow } else { Ink::Green }) }

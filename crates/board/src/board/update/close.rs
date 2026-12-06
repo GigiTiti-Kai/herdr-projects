@@ -12,9 +12,14 @@ use crate::board::keys::key_name;
 use crate::board::state::{State, Valid};
 use crate::json::*;
 
-/// What the key does on this row: close it properly. Only where herdr was last read with its pane open: a pane gone, or
-/// its session down or away, is archived at once, as ever.
-pub fn closes(r: &Obj) -> bool { !r.b("archivedAt") && !r.b("host") && r.s("stage") == "done" && r.at("link").b("pane") && r.at("live").b("pane") && crate::flow::task::is_agent_task(r) && !closing(r) }
+/// What the key does on this row: close it properly. Only where herdr was last read with its pane open and its agent
+/// gone, at rest or at work: a pane gone, its session down or away, or an agent herdr cannot place (a dialog, status
+/// unknown), is archived at once, as ever.
+pub fn closes(r: &Obj) -> bool {
+    let live = r.at("live");
+    let placed = !live.b("agent") || ["idle", "done", "working"].contains(&live.s("status"));
+    !r.b("archivedAt") && !r.b("host") && r.s("stage") == "done" && r.at("link").b("pane") && live.b("pane") && placed && crate::flow::task::is_agent_task(r) && !closing(r)
+}
 pub fn key(s: &mut State, r: &Obj, fx: &mut Vec<Effect>) {
     let (id, n) = (r.t("id"), name(s, r));
     if !r.b("host") && closing(r) {

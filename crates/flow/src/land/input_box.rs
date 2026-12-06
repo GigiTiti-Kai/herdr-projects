@@ -61,7 +61,8 @@ fn composer(screen: &str) -> Shape {
     let words: Vec<String> = rest.iter().map(|l| text_after(l, 0, false)).filter(|w| !w.is_empty()).collect();
     if !words.is_empty() { return Shape::Words(words.join("\n")); }
     // A placeholder shows only while the box is truly empty; without one, lines of nothing but new lines wait in it.
-    if !text_after(first, start, true).is_empty() || rest.is_empty() { Shape::Empty } else { Shape::Words("(an empty line or more, typed and not sent)".into()) }
+    // A box with its own background (Codex) is empty only with its placeholder: it always has a line under the mark.
+    if !text_after(first, start, true).is_empty() || (rest.is_empty() && bg.is_none()) { Shape::Empty } else { Shape::Words("(an empty line or more, typed and not sent)".into()) }
 }
 /// Some(""): empty. Some(words): anything else, which is never taken for empty: words of yours, a box of a shape not
 /// known. None: no input box seen.

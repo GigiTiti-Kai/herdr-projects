@@ -41,3 +41,20 @@ fn on_a_ready_to_close_row_the_archive_key_closes_it_and_again_asks_before_archi
     s.s.sel = other.clone(); s.load(); s.press(&["ctrl+a"]);
     assert!(task(&other).b("archivedAt"));
 }
+
+#[test]
+fn a_row_whose_pane_is_gone_or_whose_agent_herdr_cannot_place_is_archived_at_once() {
+    let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never", "workspace.cleanup": false }), ..Default::default() });
+    for n in 0..2 { w.script(json!({ "worker": [{ "files": { format!("f{n}.txt"): "v1\n" }, "commit": format!("v{n}"), "note": "Merged.\n\n## Waiting for the human\nnone\n" }] })); let id = to_approval(&w, &format!("Ship {n}")); sw::actions::finish_line::approve(&id, None, false).unwrap(); settle(&id); }
+    let (gone, unknown) = ("proj/1".to_string(), "proj/2".to_string());
+    let pane = task(&gone).at("link").t("pane");
+    w.patch(|s| { s["panes"].as_array_mut().unwrap().retain(|p| p.s("pane_id") != pane); });
+    set_status(&w, &task(&unknown).at("link").t("pane"), "unknown");
+    let mut s = open(&w.root, 40);
+    s.press(&["alt+d"]); // a done row whose pane is gone is folded away with the other done ones
+    for id in [&gone, &unknown] {
+        s.s.sel = id.clone(); s.load(); s.press(&["ctrl+a"]);
+        let c = task(id);
+        assert!(c.b("archivedAt") && !c.b("closeNow"), "{id}: {} / {}", c.s("msg"), s.s.msg);
+    }
+}
