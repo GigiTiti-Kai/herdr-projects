@@ -14,7 +14,6 @@
 use crate::agents::installed::read_turn_of;
 use crate::clock::now;
 use crate::flow::task::h;
-use crate::herdr::api::read_screen;
 use crate::herdr::Herdr;
 use crate::json::*;
 use crate::memory_queue::{accepted, jobs_of};
@@ -23,6 +22,8 @@ use crate::store::settings::lookup::setting;
 use crate::store::settings::values::ms;
 use crate::store::tasks::{update_wait, Change, Task};
 use std::path::{Path, PathBuf};
+/// Whether its input box is empty, read with its colours (input_box.rs).
+pub use super::input_box::draft;
 
 /// Go: clean up (or stop). Wait: look again on the next pass. Held: keep it as it is, say why, and stop trying.
 #[derive(Debug, PartialEq)]
@@ -83,7 +84,7 @@ pub fn step(w: &Who, rec: &Value, save: &dyn Fn(Value, bool) -> bool) -> Gate {
     if phase == "closing" { if let Some(g) = still_saved(w, rec, &wait) { return g; } return wait(&format!("its agent was told to exit and is still there ({status})")); }
     let busy = || if status == "working" { Some(wait("its agent's turn is under way")) } else if status != "idle" && status != "done" { Some(held(format!("its agent is {} (a dialog, or herdr cannot place it)", if status.is_empty() { "unknown" } else { status }))) } else { None };
     // Words of yours waiting unsent in its input box would go in with whatever is typed: nothing is typed then.
-    let draft = || match draft(&read_screen(api, pane, Some(status), 40)) { Some(d) if d.is_empty() => None, Some(d) => Some(held(format!("words wait unsent in its input box ({})", crate::store::tasks::one_line(&d, 60)))), None => Some(held("its input box cannot be read, so it cannot be told empty")) };
+    let draft = || match draft(&api.agent_screen(pane).unwrap_or_default()) { Some(d) if d.is_empty() => None, Some(d) => Some(held(format!("words wait unsent in its input box ({})", crate::store::tasks::one_line(&d, 60)))), None => Some(held("its input box cannot be read, so it cannot be told empty")) };
     if phase.is_empty() {
         // Nothing sent yet: typed only into an agent plainly at rest, whose saved conversation can be read.
         if let Some(g) = busy() { return g; }
@@ -162,7 +163,7 @@ fn is_exit(asked: &str) -> bool {
 /// The last look right before anything is typed: its screen first, then herdr's answer the text goes in on: the same
 /// session and terminal, at rest, nothing waiting unsent in its input box. Err: why nothing was typed.
 fn type_in(w: &Who, term: &str, pane: &str, text: &str, save: &dyn Fn(Value, bool) -> bool) -> Result<(), String> {
-    let screen = read_screen(&w.api, pane, Some("idle"), 40);
+    let screen = w.api.agent_screen(pane).unwrap_or_default();
     let a = match w.api.agent_get(pane) { Ok(Some(a)) => a, Ok(None) => return Err("its agent left its pane".into()), Err(e) => return Err(format!("herdr did not answer ({})", e.code)) };
     if a.at("agent_session").t("value") != w.session || a.t("terminal_id") != term || term.is_empty() { return Err("another session or terminal came into its pane right before".into()); }
     if !["idle", "done"].contains(&a.s("agent_status")) { return Err(format!("its agent is {} right before", a.s("agent_status"))); }
@@ -178,26 +179,6 @@ pub fn safe(said: &str) -> bool {
     let last = said.lines().rev().map(str::trim_end).find(|l| !l.trim().is_empty()).unwrap_or("");
     let last = last.strip_prefix('`').and_then(|l| l.strip_suffix('`')).unwrap_or(last).trim_end_matches(['.', '。']);
     last == SAFE && said.matches(SAFE).count() == 1 && !["unsafe to exit", "not safe to exit", "never safe to exit", "exit blocked", "exit is blocked", "撤回", "do not exit", "don't exit"].iter().any(|n| low.contains(n))
-}
-/// Whether an agent's input box is empty, read from its screen, told only from the one shape an empty one has: the
-/// screen's last box, a frame with its corners (`╭`/`┌` above, `╰`/`└` below) holding a single line that is one bare
-/// prompt mark (`❯`, `>`, `›`) and nothing else. Some(""): empty. Some(words): anything else, which is never taken for
-/// empty: words of yours, a placeholder (it may be words of yours that look like one), a rule, a box of another shape.
-/// None: no input box seen.
-/// shortcut: a program whose empty box has another shape (Codex's unframed one, a box drawn with rules only) holds the
-/// closeout: it waits for you; a reading of that program's own input state would be needed to do more.
-pub fn draft(screen: &str) -> Option<String> {
-    let lines: Vec<&str> = screen.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    // One frame bar off each side, never more: a bar typed in the box is a word of yours.
-    let inner = |l: &str| { let l = l.strip_prefix('│').unwrap_or(l); l.strip_suffix('│').unwrap_or(l).trim().to_string() };
-    let mark = |l: &str| ["❯", ">", "›"].iter().any(|m| inner(l).starts_with(m));
-    let at = lines.iter().rposition(|l| mark(l))?;
-    let bare = ["❯", ">", "›"].contains(&inner(lines[at]).as_str());
-    let framed = at > 0 && lines[at - 1].starts_with(['╭', '┌']) && lines.get(at + 1).is_some_and(|l| l.starts_with(['╰', '└']));
-    let last = !lines[at + 1..].iter().skip(1).any(|l| l.starts_with(['╭', '┌', '│']));
-    if bare && framed && last { return Some(String::new()); }
-    let words: Vec<String> = lines[at..].iter().take_while(|l| !l.starts_with(['╰', '└'])).map(|l| inner(l)).filter(|x| !x.is_empty()).collect();
-    Some(if words.is_empty() { "(an input box of a shape not known to be empty)".into() } else { words.join("\n") })
 }
 /// Has the pane gone: herdr says there is no such pane. Some(false): it is there; None: herdr did not say.
 pub fn pane_gone(api: &Herdr, pane: &str) -> Option<bool> {

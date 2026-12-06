@@ -21,6 +21,10 @@ mod left_for_you;
 mod round15;
 /// The reviewer's round 16 probes: a tracked file git is told to overlook.
 mod round16;
+/// Whether its input box is empty, read from real screens of Claude Code and Codex.
+mod input_box;
+/// What Codex does differently: the skill it was asked for, put in as a message of its own.
+mod codex;
 
 const SAFE: &str = "Saved: accepted.\nsafe to Exit";
 const LATE: i64 = 11 * 60 * 1000;

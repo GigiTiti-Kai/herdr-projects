@@ -2,7 +2,7 @@
 //! there is one, by a push to a branch it started from by name, else locally), then clean up. A pull request merges
 //! once GitHub's checks pass (checks.rs), as the token can read them (readable.rs). Conflicts are rolled back and saved;
 //! a checkout with unsaved files is never forced. One part per file in land/: the clean-up, what it ends first and what
-//! keeps a space in use, GitHub's checks, how they are read and the ones it expects, the merge, the push to a named
+//! keeps a space in use, whether an agent's input box is empty, GitHub's checks, how they are read and the ones it expects, the merge, the push to a named
 //! branch, and the GitHub issues it closes.
 pub mod checks;
 pub mod cleanup;
@@ -12,6 +12,7 @@ pub mod closeout;
 pub mod direct;
 pub mod expected;
 pub mod in_use;
+pub mod input_box;
 pub mod park;
 pub mod merge;
 pub mod readable;
