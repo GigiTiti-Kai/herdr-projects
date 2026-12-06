@@ -172,7 +172,7 @@ fn landed_itself(then: Value) -> Value {
     steps.extend(then.as_array().cloned().unwrap_or_default());
     work(Value::Array(steps))
 }
-fn has_branch(w: &World, b: &str) -> bool { !git(&w.root, &["for-each-ref", &format!("refs/heads/{b}")]).is_empty() }
+fn has_branch(w: &World, b: &str) -> bool { git(&w.root, &["for-each-ref", "--format=%(refname)", "refs/heads"]).lines().any(|r| r == format!("refs/heads/{b}")) }
 /// Failed as before, with its worktree and branch left as they were.
 fn wrong_branch(t: &Obj) { assert_eq!(t.s("stage"), "failed", "{}", t.s("msg")); assert_eq!(t.at("failure").s("title"), "Task is on the wrong branch"); assert!(!t.b("prMerged")); assert!(Path::new(t.s("worktree")).exists()); }
 /// Done as merged, its worktree and branch cleaned up.
@@ -204,6 +204,57 @@ fn work_merged_outside_the_board_whose_branch_is_still_there_and_on_main_is_done
     let id = w.add("Branch kept");
     delegate(&id);
     merged_outside(&w, &id);
+}
+
+#[test]
+fn a_commit_made_on_the_detached_head_after_it_was_seen_on_main_keeps_the_worktree() {
+    // the teardown runs after the look at main, right before the worktree goes: what it commits lands nowhere
+    let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never", "workspace.teardown": "git -c user.email=a@t -c user.name=a commit -q --allow-empty -m new-work" }), ..Default::default() });
+    w.script(json!({ "worker": [landed_itself(json!([]))] }));
+    let id = w.add("Late commit");
+    delegate(&id);
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "done", "{}", t.s("msg"));
+    assert!(Path::new(t.s("worktree")).exists() && t.s("msg").contains("no branch holds"), "{}", t.s("msg"));
+    assert_eq!(git(Path::new(t.s("worktree")), &["log", "-1", "--format=%s"]), "new-work");
+}
+
+#[test]
+fn a_branch_below_the_deleted_tasks_branch_name_is_not_taken_for_it() {
+    let w = pr_world();
+    w.script(json!({ "worker": [{ "note": "Which one?" }] }));
+    let id = w.add("Side branch");
+    delegate(&id);
+    assert_eq!(settle(&id).s("stage"), "asks");
+    // its own branch deleted, and an unlanded one named below it: task/unrelated is not the task's branch
+    let side = format!("{}/unrelated", task(&id).s("branch"));
+    let stray = json!(["-c", "user.email=a@t", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "unrelated"]);
+    w.script(json!({ "worker": [landed_itself(json!([stray, ["branch", "-q", side], ["checkout", "-q", "--detach", "HEAD~1"]]))] }));
+    sw::actions::talk::tell(&id, "The first one.", false).unwrap();
+    merged_outside(&w, &id);
+    assert!(has_branch(&w, &side), "the other branch is left alone");
+}
+
+#[test]
+fn a_tasks_branch_that_moves_on_right_after_it_was_seen_on_main_is_kept() {
+    let w = pr_world();
+    w.script(json!({ "worker": [{ "note": "Which one?" }] }));
+    let id = w.add("Moved on");
+    delegate(&id);
+    let t = settle(&id);
+    let (wt, b) = (Path::new(t.s("worktree")), t.t("branch"));
+    std::fs::write(wt.join("f.txt"), "v1\n").unwrap();
+    for a in [&["add", "-A"][..], &["-c", "user.email=a@t", "-c", "user.name=a", "commit", "-qm", "v1"], &["push", "-q", "origin", "HEAD:main"], &["checkout", "-q", "--detach"]] { git(wt, a); }
+    let t = sw::runner::claim(&id, "pipeline", |t| { t.put("stage", "checking"); }).unwrap().unwrap();
+    let (target, tip) = sw::sync::landed(&t, t.s("worktree")).expect("on main");
+    // the branch takes a commit of its own between the look at main and the clean-up
+    let late = git(wt, &["-c", "user.email=a@t", "-c", "user.name=a", "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "late"]);
+    git(wt, &["update-ref", &format!("refs/heads/{b}"), &late]);
+    let mut g = sw::runner::Guard::new(&id); g.expect(&t, &[]);
+    sw::finish::landed::mark_merged(&mut g, &t, &target, &tip).unwrap();
+    sw::runner::release(&id, false);
+    assert_eq!(task(&id).s("stage"), "done");
+    assert_eq!(git(&w.root, &["rev-parse", &format!("refs/heads/{b}")]), late, "the branch with the new commit is kept");
 }
 
 #[test]

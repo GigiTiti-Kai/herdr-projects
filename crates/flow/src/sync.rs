@@ -96,16 +96,20 @@ fn remote_main(root: &Path, t: &Obj, tree: &Path) -> Result<(String, String), St
 /// Where main stands at the remote (asked now), when the worktree's HEAD and the task's own branch, if it is still
 /// there, are both on it: the work landed outside the board (a merge of its own, which left the worktree detached).
 /// None when the task lands on no remote, main cannot be asked or read, or anything of the task's is not on main.
-pub fn landed(t: &Task, tree: &str) -> Option<String> {
+/// With main's commit, the branch's tip as it was seen on main ("" when the branch is gone): what its clean-up may delete.
+pub fn landed(t: &Task, tree: &str) -> Option<(String, String)> {
     let root = folder_of(t.s("id"));
     let tree = Path::new(tree);
     if !via_remote(&root, t) { return None; }
     let (target, _) = remote_main(&root, t, tree).ok()?;
     let on = |r: &str| git_out(tree, &["merge-base", "--is-ancestor", r, &target]).is_ok();
     let head = git_out(tree, &["rev-parse", "--verify", "-q", "HEAD^{commit}"]).ok()?;
-    // Empty when the branch is gone; a git that cannot say is no answer (None), never "gone".
-    let tip = git_out(tree, &["for-each-ref", "--format=%(objectname)", &format!("refs/heads/{}", t.s("branch"))]).ok()?;
-    (on(&head) && tip.lines().all(on)).then_some(target)
+    // Empty when the branch is gone; a git that cannot say is no answer (None), never "gone". for-each-ref also lists
+    // the refs below the name (task/other), so only the very name counts.
+    let own = format!("refs/heads/{}", t.s("branch"));
+    let refs = git_out(tree, &["for-each-ref", "--format=%(refname) %(objectname)", &own]).ok()?;
+    let tip = refs.lines().find_map(|l| l.strip_prefix(&format!("{own} "))).unwrap_or("").to_string();
+    (on(&head) && (tip.is_empty() || on(&tip))).then_some((target, tip))
 }
 /// What a sync found: current, merged, conflict, skip or error (and clean, for a test merge), with what it looked at.
 #[derive(Clone, Debug, Default)]

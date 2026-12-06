@@ -136,11 +136,14 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     let spent = o.keep_unmerged && t.b("branch") && landed();
     let wt = t.s("worktree");
     let wt_short = tilde(wt);
+    // A detached HEAD's own commits are held by no branch: a worktree whose HEAD no branch or remote branch holds keeps them.
+    let unheld = || git_out(Path::new(wt), &["symbolic-ref", "-q", "HEAD"]).is_err() && git_out(Path::new(wt), &["for-each-ref", "--count=1", "--format=x", "--contains", "HEAD", "refs/heads", "refs/remotes"]).map(|s| s.is_empty()).unwrap_or(true);
     let mut ends = Ended::default();
     if !wt.is_empty() && Path::new(wt).exists() {
         if t.at("plan").b("locked") { crate::plan::lock::unlock(t); } // read-only while its plan waited: a worktree that cannot be written cannot be removed
         if !flow::git::dirty(Path::new(wt)).is_empty() { return keep(format!("{wt_short} (uncommitted changes)")); }
         if moved() { return keep(format!("{wt_short} (new work arrived during clean-up)")); }
+        if unheld() { return keep(format!("{wt_short} (commits on a detached HEAD that no branch holds)")); }
         if o.keep_unmerged && t.b("branch") && !spent { return keep(format!("{wt_short} (unmerged work on {})", t.s("branch"))); }
         let teardown = command_of(&setting("workspace.teardown", Some(t)));
         if !teardown.is_empty() {
@@ -150,6 +153,7 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
         if in_use() { return used(); }
         if !flow::git::dirty(Path::new(wt)).is_empty() { return keep(format!("{wt_short} (uncommitted changes)")); }
         if moved() { return keep(format!("{wt_short} (new work arrived during clean-up)")); }
+        if unheld() { return keep(format!("{wt_short} (commits on a detached HEAD that no branch holds)")); }
         ends = super::cleanup_ends::before_removal(t); // what it left running from its folders goes first
         let removed = (|| -> crate::err::Res<()> {
             match (&api, link.b("ownsWorkspace")) {

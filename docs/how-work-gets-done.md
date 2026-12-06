@@ -290,7 +290,8 @@ and finish again.
   work was merged outside the board (a `/land` of its own leaves the worktree detached and the branch deleted): when
   main, fetched just then, holds the worktree's commit and the task's branch if it is still there, the task is done,
   "Merged outside the board: <main's commit>". A fetch that fails, or anything of the task's not on main, keeps it
-  failed.
+  failed. Its clean-up deletes the branch only at the commit seen on main, and keeps a worktree whose detached HEAD
+  took a commit no branch holds.
 - A waiting task whose main cannot be fetched, or that was not at rest when main moved, is held as "behind main": its row
   says so, `Ctrl+L` is refused with the reason, and the board tries again every minute until the branch really is up to
   date.

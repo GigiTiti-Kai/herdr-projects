@@ -128,6 +128,7 @@ task panel ends in `Kept:` and says why:
 | It says | Why | What to do |
 |---|---|---|
 | `(uncommitted changes)` | its checkout has files that were never committed | look at them; reply to the task, or remove the worktree yourself |
+| `(commits on a detached HEAD that no branch holds)` | its checkout is on no branch, and its commits are on no branch here or at the remote | put them on a branch (`git branch <name>` in the worktree), or remove the worktree yourself if they are not needed |
 | `(unmerged work on <branch>)` | its branch holds commits that were not merged | merge them, or reply to the task to go on with them |
 | `(its space is in use: a turn in its agent's terminal)` | you talked to its agent in its own terminal | nothing: it is tried again about every half minute, and closes once the agent has been quiet a while |
 | `(its space is in use beside its agent: <process> (pid <n>) <why>)` | a process runs in the agent's pane that is not one of its helpers; `<why>` says what is wrong with it (below) | end it if it is yours, and the space closes on the next try |

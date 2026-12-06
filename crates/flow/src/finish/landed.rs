@@ -11,15 +11,23 @@ use crate::store::tasks::Task;
 /// Marks the task done when its work is on main (sync::landed). False, with nothing changed, when it is not or that
 /// cannot be told: then it is on the wrong branch.
 pub fn merged_outside(g: &mut Guard, t: &Task, tree: &str) -> Res<bool> {
-    let Some(target) = crate::sync::landed(t, tree) else { return Ok(false) };
+    let Some((target, tip)) = crate::sync::landed(t, tree) else { return Ok(false) };
+    mark_merged(g, t, &target, &tip)?;
+    Ok(true)
+}
+/// Done as merged on `target`, the branch's `tip` as it was seen on main the only one its clean-up may delete.
+pub fn mark_merged(g: &mut Guard, t: &Task, target: &str, tip: &str) -> Res<()> {
     // prs.rs's rule: the branch's tip is covered by what landed (sync::landed saw to it), so its clean-up is "always".
-    let mark = tidy_mark(t, "always", "");
+    // The tip kept is the one seen on main, also when the branch was gone (""): a branch that moved or came back since
+    // holds new work, and the clean-up keeps it (land/cleanup.rs).
+    let mut mark = tidy_mark(t, "always", "");
+    if let Some(o) = mark.as_mut().and_then(Value::as_object_mut) { o.put("tip", tip); }
     let short: String = target.chars().take(12).collect();
     let d = g.set(|t| {
-        t.put("stage", "done"); t.put("mergedAt", now()); t.put("mergeCommit", target.clone()); t.put("tidy", mark.clone().unwrap_or(Value::Null)); t.put("msg", format!("Merged outside the board: {short}"));
+        t.put("stage", "done"); t.put("mergedAt", now()); t.put("mergeCommit", target); t.put("tidy", mark.clone().unwrap_or(Value::Null)); t.put("msg", format!("Merged outside the board: {short}"));
         t.put("failure", Value::Null); t.put("prFailure", Value::Null); t.put("prMerged", true); t.put("prState", "merged"); t.put("autoMerge", false); t.put("mergeIntent", Value::Null);
     })?;
     tell_sidebar(&d);
     crate::land::tidy(d.s("id"), "always");
-    Ok(true)
+    Ok(())
 }
