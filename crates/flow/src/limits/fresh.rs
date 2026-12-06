@@ -48,7 +48,7 @@ const KEPT: [&str; 9] = ["session", "transcript", "handled", "usage", "spent", "
 /// could not be started after the agent was stopped: then the task has failed, visibly, with its old conversation kept.
 pub fn fresh_session(id: &str, g: &mut Guard, findings: &str, also: impl FnOnce(&mut Task)) -> Res<bool> {
     let t = g.check()?;
-    if due(&t).is_none() || words_waiting(&t) { return Ok(false); }
+    if words_waiting(&t) { return Ok(false); }
     let t = count(id, "agent", 10000).unwrap_or(t);
     let Some((limit, used)) = due(&t) else { return Ok(false) };
     let api = flow::task::h(&t);

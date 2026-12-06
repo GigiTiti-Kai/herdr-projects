@@ -38,9 +38,15 @@ fn spends(w: &World, id: &str, n: usize, tokens: i64) -> PathBuf {
     sw::store::tasks::patch(id, |t| { t.put("transcript", json!(file.display().to_string())); }).unwrap();
     file
 }
-/// The limits' pass, `k` minutes on. Ten days ahead: its look and its count are kept per task id for the process, and
-/// a pass that comes back in time is a new start, so another test's pass on the same id after this one still counts.
-fn tick(w: &World, k: i64) { sw::limits::tick::limits_tick(&sw::flow::live::board_for(&w.socket), sw::clock::now() + 10 * 86400000 + k * 60000, None); }
+/// The limits' pass. Its look and its count are kept per task id for the process, so every pass here is an hour after
+/// the one before, ten days ahead: never too soon after another test's pass on the same id, and a pass of another test
+/// that comes after it is back in time, which is a new start. (`k` only says the order in the test.)
+fn tick(w: &World, k: i64) {
+    static N: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(1);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let _ = k;
+    sw::limits::tick::limits_tick(&sw::flow::live::board_for(&w.socket), sw::clock::now() + 10 * 86400000 + n * 3600000, None);
+}
 fn sessions(t: &Obj) -> Vec<(String, f64)> { handovers(t).iter().filter(|h| h.s("kind") == "session").map(|h| (h.t("why"), h.f("tokens"))).collect() }
 /// The turn ends now, as the agent's hook and herdr say it.
 fn ends(w: &World, id: &str, file: &Path) {
