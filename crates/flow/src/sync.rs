@@ -93,6 +93,19 @@ fn remote_main(root: &Path, t: &Obj, tree: &Path) -> Result<(String, String), St
         (Ok(()), Err(e)) => Err(format!("origin/{b} could not be read after the fetch.\n\nWhat git said:\n{}", e.msg)),
     }
 }
+/// Where main stands at the remote (asked now), when the worktree's HEAD and the task's own branch, if it is still
+/// there, are both on it: the work landed outside the board (a merge of its own, which left the worktree detached).
+/// None when the task lands on no remote, main cannot be asked or read, or anything of the task's is not on main.
+pub fn landed(t: &Task, tree: &str) -> Option<String> {
+    let root = folder_of(t.s("id"));
+    let tree = Path::new(tree);
+    if !via_remote(&root, t) { return None; }
+    let (target, _) = remote_main(&root, t, tree).ok()?;
+    let on = |r: &str| git_out(tree, &["merge-base", "--is-ancestor", r, &target]).is_ok();
+    let head = git_out(tree, &["rev-parse", "--verify", "-q", "HEAD^{commit}"]).ok()?;
+    let tip = git_out(tree, &["rev-parse", "--verify", "-q", &format!("refs/heads/{}^{{commit}}", t.s("branch"))]).ok();
+    (on(&head) && tip.as_deref().is_none_or(on)).then_some(target)
+}
 /// What a sync found: current, merged, conflict, skip or error (and clean, for a test merge), with what it looked at.
 #[derive(Clone, Debug, Default)]
 pub struct Synced { pub status: &'static str, pub target: String, pub seen: String, pub base: String, pub onto: Option<String>, pub adopt: bool, pub head: String, pub before: String, pub overlap: Option<Vec<String>>, pub files: String, pub restored: bool, pub out: String, pub want: String, pub detail: String }

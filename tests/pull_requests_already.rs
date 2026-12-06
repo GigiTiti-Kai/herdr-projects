@@ -1,7 +1,7 @@
 //! Work the board opens no pull request of its own for (finish/already.rs): a pull request the agent opened itself is
 //! taken on (HSW-3, SKL-8), and gets the `Closes #N` lines of `merge.closes` it lacks; a branch that brings main nothing is done, saying why: no change needed (ELA-2, ELA-3),
 //! already on main (HSW-213), already merged by the agent (HP-5); a repo the task archived is not pushed to (HSW-219).
-//! Work that is not on main is never done.
+//! Work merged outside the board, its worktree left detached, is done (FLS-111). Work that is not on main is never done.
 use crate::common;
 use common::*;
 use serde_json::{json, Value};
@@ -163,4 +163,55 @@ fn work_that_cannot_land_because_the_repo_is_archived_fails_saying_so() {
     assert!(t.at("failure").s("detail").contains("its work is not on main"), "{}", t.at("failure"));
     assert!(t.at("doneWhy").is_null() && !pushed(&w, t.s("branch")));
     assert!(Path::new(t.s("worktree")).exists(), "its work is kept");
+}
+
+/// The agent merges its own work on GitHub, the way `/land` does: main takes the commit, the worktree is left
+/// detached and the task's branch deleted (FLS-111, FLS-112). `then`: what it does after.
+fn landed_itself(then: Value) -> Value {
+    let mut steps = vec![json!(["push", "-q", "origin", "HEAD:main"]), json!(["checkout", "-q", "--detach"]), json!(["branch", "-q", "-D", "@{-1}"])];
+    steps.extend(then.as_array().cloned().unwrap_or_default());
+    work(Value::Array(steps))
+}
+fn wrong_branch(t: &Obj) { assert_eq!(t.s("stage"), "failed", "{}", t.s("msg")); assert_eq!(t.at("failure").s("title"), "Task is on the wrong branch"); assert!(!t.b("prMerged")); }
+
+#[test]
+fn work_merged_outside_the_board_that_left_its_worktree_detached_is_done_not_on_the_wrong_branch() {
+    let w = pr_world();
+    w.script(json!({ "worker": [landed_itself(json!([]))] }));
+    let id = w.add("Landed itself");
+    delegate(&id);
+    let t = settle(&id);
+    let main = on_main(&w);
+    assert_eq!(t.s("stage"), "done", "{} {}", t.s("msg"), t.at("failure"));
+    assert_eq!(t.s("msg"), format!("Merged outside the board: {}", &main[..12]));
+    assert_eq!(t.s("mergeCommit"), main); assert!(t.b("prMerged") && t.b("mergedAt") && !t.b("failure"));
+    assert!(!gh_log(&w).contains("pr create"));
+}
+
+#[test]
+fn a_detached_worktree_whose_work_is_not_on_main_stays_on_the_wrong_branch() {
+    let w = pr_world();
+    w.script(json!({ "worker": [work(json!([["checkout", "-q", "--detach"]]))] }));
+    let id = w.add("Detached only");
+    delegate(&id);
+    wrong_branch(&settle(&id));
+}
+
+#[test]
+fn a_landed_head_with_unlanded_commits_on_the_tasks_branch_stays_on_the_wrong_branch() {
+    let w = pr_world();
+    let more = json!(["-c", "user.email=agent@test", "-c", "user.name=agent", "commit", "-q", "--allow-empty", "-m", "more"]);
+    w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], more, ["checkout", "-q", "--detach", "HEAD~1"]]))] }));
+    let id = w.add("Half landed");
+    delegate(&id);
+    wrong_branch(&settle(&id));
+}
+
+#[test]
+fn landed_work_whose_main_cannot_be_fetched_stays_on_the_wrong_branch() {
+    let w = pr_world();
+    w.script(json!({ "worker": [landed_itself(json!([["remote", "set-url", "origin", "/nowhere/origin.git"]]))] }));
+    let id = w.add("Offline");
+    delegate(&id);
+    wrong_branch(&settle(&id));
 }
