@@ -136,8 +136,10 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     let spent = o.keep_unmerged && t.b("branch") && landed();
     let wt = t.s("worktree");
     let wt_short = tilde(wt);
-    // A detached HEAD's own commits are held by no branch: a worktree whose HEAD no branch or remote branch holds keeps them.
-    let unheld = || git_out(Path::new(wt), &["symbolic-ref", "-q", "HEAD"]).is_err() && git_out(Path::new(wt), &["for-each-ref", "--count=1", "--format=x", "--contains", "HEAD", "refs/heads", "refs/remotes"]).map(|s| s.is_empty()).unwrap_or(true);
+    // A detached HEAD's own commits are held by no branch: a worktree is kept unless a local branch holds its HEAD, or
+    // the main commit its merge was seen at (`mergeCommit`). A remote-tracking ref may outlive its branch: it holds nothing.
+    let unheld = || git_out(Path::new(wt), &["symbolic-ref", "-q", "HEAD"]).is_err() && git_out(Path::new(wt), &["for-each-ref", "--count=1", "--format=x", "--contains", "HEAD", "refs/heads"]).map(|s| s.is_empty()).unwrap_or(true)
+        && !(t.b("mergeCommit") && git_out(Path::new(wt), &["merge-base", "--is-ancestor", "HEAD", t.s("mergeCommit")]).is_ok());
     let mut ends = Ended::default();
     if !wt.is_empty() && Path::new(wt).exists() {
         if t.at("plan").b("locked") { crate::plan::lock::unlock(t); } // read-only while its plan waited: a worktree that cannot be written cannot be removed
@@ -178,8 +180,12 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     let mut kept = vec![];
     if t.b("branch") && tip_of() != tip { kept.push(format!("branch {} (new work arrived during clean-up)", t.s("branch"))); }
     else if t.b("branch") && git_out(&root, &["rev-parse", "--verify", &format!("refs/heads/{}", t.s("branch"))]).is_ok() {
-        let flag = if o.delete_branch == "always" || spent { "-D" } else { "-d" };
-        if git_out(&root, &["branch", flag, t.s("branch")]).is_err() { kept.push(format!("branch {} (not merged yet)", t.s("branch"))); }
+        let own = format!("refs/heads/{}", t.s("branch"));
+        // Deleted unmerged only at the tip that was looked at, in one step: a commit added since keeps the branch. -d is
+        // git's own check of the tip it deletes. A branch checked out in a worktree is never deleted.
+        let out = git_out(&root, &["worktree", "list", "--porcelain"]).map(|l| !l.lines().any(|l| l == format!("branch {own}"))).unwrap_or(false);
+        let gone = if o.delete_branch == "always" || spent { out && git_out(&root, &["update-ref", "-d", &own, &tip]).is_ok() } else { git_out(&root, &["branch", "-d", t.s("branch")]).is_ok() };
+        if !gone { kept.push(format!("branch {} (not merged yet)", t.s("branch"))); }
     }
     Cleanup { kept, ends, ..Default::default() }
 }

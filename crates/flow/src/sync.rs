@@ -101,7 +101,11 @@ pub fn landed(t: &Task, tree: &str) -> Option<(String, String)> {
     let root = folder_of(t.s("id"));
     let tree = Path::new(tree);
     if !via_remote(&root, t) { return None; }
-    let (target, _) = remote_main(&root, t, tree).ok()?;
+    let (target, b) = remote_main(&root, t, tree).ok()?;
+    // The remote-tracking ref may hold what another fetch wrote, or what no fetch did: main is where the remote says,
+    // now, or it is no answer.
+    let at_remote = git_out(tree, &["ls-remote", "origin", &format!("refs/heads/{b}")]).ok()?;
+    if at_remote.split_whitespace().next() != Some(target.as_str()) { return None; }
     let on = |r: &str| git_out(tree, &["merge-base", "--is-ancestor", r, &target]).is_ok();
     let head = git_out(tree, &["rev-parse", "--verify", "-q", "HEAD^{commit}"]).ok()?;
     // Empty when the branch is gone; a git that cannot say is no answer (None), never "gone". for-each-ref also lists
