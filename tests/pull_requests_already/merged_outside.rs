@@ -1,6 +1,7 @@
 //! Work merged outside the board (finish/landed.rs): a worktree left detached by a merge of the agent's own (`/land`,
-//! FLS-111, FLS-112) is done when main at the remote holds it and the task's branch, and its clean-up keeps whatever
-//! took a commit since. Work not on main, or a main that cannot be asked, stays on the wrong branch.
+//! FLS-111, FLS-112) is done when main, fetched and named by the remote, holds it and the task's branch. A detached
+//! worktree is kept, and its clean-up deletes nothing that took a commit since. Work not on main, or a main that cannot
+//! be fetched, stays on the wrong branch.
 use crate::common;
 use common::*;
 use serde_json::{json, Value};
@@ -19,15 +20,18 @@ fn landed_itself(then: Value) -> Value {
 fn has_branch(w: &World, b: &str) -> bool { git(&w.root, &["for-each-ref", "--format=%(refname)", "refs/heads"]).lines().any(|r| r == format!("refs/heads/{b}")) }
 /// Failed as before, with its worktree and branch left as they were.
 fn wrong_branch(t: &Obj) { assert_eq!(t.s("stage"), "failed", "{}", t.s("msg")); assert_eq!(t.at("failure").s("title"), "Task is on the wrong branch"); assert!(!t.b("prMerged")); assert!(Path::new(t.s("worktree")).exists()); }
-/// Done as merged, its worktree and branch cleaned up.
+/// Done as merged. Its worktree, left on a detached HEAD, is kept: a commit made there is on no branch.
 fn merged_outside(w: &World, id: &str) -> Obj {
-    let wt = task(id).t("worktree");
+    let t = done_as_merged(w, id);
+    assert!(Path::new(t.s("worktree")).exists() && t.s("msg").contains("on a detached HEAD"), "{}", t.s("msg"));
+    t
+}
+fn done_as_merged(w: &World, id: &str) -> Obj {
     let t = settle(id);
     let main = on_main(w);
     assert_eq!(t.s("stage"), "done", "{} {}", t.s("msg"), t.at("failure"));
-    assert_eq!(t.s("msg"), format!("Merged outside the board: {}", &main[..12]));
-    assert_eq!(t.s("mergeCommit"), main); assert!(t.b("prMerged") && t.b("mergedAt") && !t.b("failure") && !t.b("kept"));
-    assert!(!Path::new(&wt).exists() && !has_branch(w, t.s("branch")), "cleaned up");
+    assert!(t.s("msg").starts_with(&format!("Merged outside the board: {}", &main[..12])), "{}", t.s("msg"));
+    assert_eq!(t.s("mergeCommit"), main); assert!(t.b("prMerged") && t.b("mergedAt") && !t.b("failure"));
     assert!(!gh_log(w).contains("pr create"));
     t
 }
@@ -51,17 +55,28 @@ fn work_merged_outside_the_board_whose_branch_is_still_there_and_on_main_is_done
 }
 
 #[test]
-fn a_commit_made_on_the_detached_head_after_it_was_seen_on_main_keeps_the_worktree() {
-    // the teardown runs after the look at main, right before the worktree goes: what it commits lands nowhere, and a
-    // remote-tracking ref whose branch is gone at the remote (origin/temporary) holds nothing
-    let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never", "workspace.teardown": "git -c user.email=a@t -c user.name=a commit -q --allow-empty -m new-work && git update-ref refs/remotes/origin/temporary HEAD" }), ..Default::default() });
-    w.script(json!({ "worker": [landed_itself(json!([]))] }));
-    let id = w.add("Late commit");
+fn work_merged_outside_the_board_on_another_branch_is_cleaned_up_with_its_own_branch() {
+    let w = pr_world();
+    w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], ["checkout", "-q", "-b", "other"]]))] }));
+    let id = w.add("Other branch");
     delegate(&id);
-    let t = settle(&id);
-    assert_eq!(t.s("stage"), "done", "{}", t.s("msg"));
-    assert!(Path::new(t.s("worktree")).exists() && t.s("msg").contains("no branch holds"), "{}", t.s("msg"));
-    assert_eq!(git(Path::new(t.s("worktree")), &["log", "-1", "--format=%s"]), "new-work");
+    let t = done_as_merged(&w, &id);
+    assert_eq!(git(&w.root, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1, "only your checkout is left");
+    assert!(t.at("worktree").is_null() && !has_branch(&w, t.s("branch")) && !t.b("kept"), "cleaned up: {}", t.s("msg"));
+}
+
+#[test]
+fn a_tasks_branch_that_is_a_symbolic_ref_is_not_followed_by_the_clean_up() {
+    let w = pr_world();
+    w.script(json!({ "worker": [{ "note": "Which one?" }] }));
+    let id = w.add("Symbolic");
+    delegate(&id);
+    assert_eq!(settle(&id).s("stage"), "asks");
+    let own = format!("refs/heads/{}", task(&id).s("branch"));
+    w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], ["checkout", "-q", "-b", "other"], ["branch", "keep"], ["symbolic-ref", own, "refs/heads/keep"]]))] }));
+    sw::actions::talk::tell(&id, "The first one.", false).unwrap();
+    let t = done_as_merged(&w, &id);
+    assert!(has_branch(&w, "keep") && t.s("msg").contains("a symbolic ref"), "{}", t.s("msg"));
 }
 
 #[test]
@@ -89,7 +104,7 @@ fn a_tasks_branch_that_moves_on_right_after_it_was_seen_on_main_is_kept() {
     let t = settle(&id);
     let (wt, b) = (Path::new(t.s("worktree")), t.t("branch"));
     std::fs::write(wt.join("f.txt"), "v1\n").unwrap();
-    for a in [&["add", "-A"][..], &["-c", "user.email=a@t", "-c", "user.name=a", "commit", "-qm", "v1"], &["push", "-q", "origin", "HEAD:main"], &["checkout", "-q", "--detach"]] { git(wt, a); }
+    for a in [&["add", "-A"][..], &["-c", "user.email=a@t", "-c", "user.name=a", "commit", "-qm", "v1"], &["push", "-q", "origin", "HEAD:main"], &["checkout", "-q", "-b", "other"]] { git(wt, a); }
     let t = sw::runner::claim(&id, "pipeline", |t| { t.put("stage", "checking"); }).unwrap().unwrap();
     let (target, tip) = sw::sync::landed(&t, t.s("worktree")).expect("on main");
     // the branch takes a commit of its own between the look at main and the clean-up

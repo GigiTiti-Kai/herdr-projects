@@ -136,16 +136,15 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     let spent = o.keep_unmerged && t.b("branch") && landed();
     let wt = t.s("worktree");
     let wt_short = tilde(wt);
-    // A detached HEAD's own commits are held by no branch: a worktree is kept unless a local branch holds its HEAD, or
-    // the main commit its merge was seen at (`mergeCommit`). A remote-tracking ref may outlive its branch: it holds nothing.
-    let unheld = || git_out(Path::new(wt), &["symbolic-ref", "-q", "HEAD"]).is_err() && git_out(Path::new(wt), &["for-each-ref", "--count=1", "--format=x", "--contains", "HEAD", "refs/heads"]).map(|s| s.is_empty()).unwrap_or(true)
-        && !(t.b("mergeCommit") && git_out(Path::new(wt), &["merge-base", "--is-ancestor", "HEAD", t.s("mergeCommit")]).is_ok());
+    // A detached HEAD's commits are on no branch, and one made right before the worktree goes would be lost with it:
+    // such a worktree is never removed by itself.
+    let unheld = || git_out(Path::new(wt), &["symbolic-ref", "-q", "HEAD"]).is_err();
     let mut ends = Ended::default();
     if !wt.is_empty() && Path::new(wt).exists() {
         if t.at("plan").b("locked") { crate::plan::lock::unlock(t); } // read-only while its plan waited: a worktree that cannot be written cannot be removed
         if !flow::git::dirty(Path::new(wt)).is_empty() { return keep(format!("{wt_short} (uncommitted changes)")); }
         if moved() { return keep(format!("{wt_short} (new work arrived during clean-up)")); }
-        if unheld() { return keep(format!("{wt_short} (commits on a detached HEAD that no branch holds)")); }
+        if unheld() { return keep(format!("{wt_short} (on a detached HEAD: its commits are on no branch)")); }
         if o.keep_unmerged && t.b("branch") && !spent { return keep(format!("{wt_short} (unmerged work on {})", t.s("branch"))); }
         let teardown = command_of(&setting("workspace.teardown", Some(t)));
         if !teardown.is_empty() {
@@ -155,7 +154,7 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
         if in_use() { return used(); }
         if !flow::git::dirty(Path::new(wt)).is_empty() { return keep(format!("{wt_short} (uncommitted changes)")); }
         if moved() { return keep(format!("{wt_short} (new work arrived during clean-up)")); }
-        if unheld() { return keep(format!("{wt_short} (commits on a detached HEAD that no branch holds)")); }
+        if unheld() { return keep(format!("{wt_short} (on a detached HEAD: its commits are on no branch)")); }
         ends = super::cleanup_ends::before_removal(t); // what it left running from its folders goes first
         let removed = (|| -> crate::err::Res<()> {
             match (&api, link.b("ownsWorkspace")) {
@@ -180,12 +179,15 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     let mut kept = vec![];
     if t.b("branch") && tip_of() != tip { kept.push(format!("branch {} (new work arrived during clean-up)", t.s("branch"))); }
     else if t.b("branch") && git_out(&root, &["rev-parse", "--verify", &format!("refs/heads/{}", t.s("branch"))]).is_ok() {
-        let own = format!("refs/heads/{}", t.s("branch"));
-        // Deleted unmerged only at the tip that was looked at, in one step: a commit added since keeps the branch. -d is
-        // git's own check of the tip it deletes. A branch checked out in a worktree is never deleted.
-        let out = git_out(&root, &["worktree", "list", "--porcelain"]).map(|l| !l.lines().any(|l| l == format!("branch {own}"))).unwrap_or(false);
-        let gone = if o.delete_branch == "always" || spent { out && git_out(&root, &["update-ref", "-d", &own, &tip]).is_ok() } else { git_out(&root, &["branch", "-d", t.s("branch")]).is_ok() };
-        if !gone { kept.push(format!("branch {} (not merged yet)", t.s("branch"))); }
+        let flag = if o.delete_branch == "always" || spent { "-D" } else { "-d" };
+        let b = t.s("branch");
+        // git's own delete (it never deletes a branch checked out anywhere), never through a symbolic ref. It says the
+        // commit it deleted: one added after the last look is put back at once, and the branch kept.
+        if git_out(&root, &["symbolic-ref", "-q", &format!("refs/heads/{b}")]).is_ok() { kept.push(format!("branch {b} (a symbolic ref)")); }
+        else { match git_out(&root, &["-c", "core.abbrev=40", "branch", flag, b]) {
+            Err(_) => kept.push(format!("branch {b} (not merged yet)")),
+            Ok(said) => { let was = said.rsplit("(was ").next().unwrap_or("").trim_end_matches(&[')', '.', '\n'][..]).to_string(); let was = if was.len() == 40 { was } else { tip.clone() }; if was != tip { let _ = git_out(&root, &["branch", b, &was]); kept.push(format!("branch {b} (new work arrived during clean-up)")); } }
+        } }
     }
     Cleanup { kept, ends, ..Default::default() }
 }

@@ -101,11 +101,14 @@ pub fn landed(t: &Task, tree: &str) -> Option<(String, String)> {
     let root = folder_of(t.s("id"));
     let tree = Path::new(tree);
     if !via_remote(&root, t) { return None; }
-    let (target, b) = remote_main(&root, t, tree).ok()?;
-    // The remote-tracking ref may hold what another fetch wrote, or what no fetch did: main is where the remote says,
-    // now, or it is no answer.
-    let at_remote = git_out(tree, &["ls-remote", "origin", &format!("refs/heads/{b}")]).ok()?;
-    if at_remote.split_whitespace().next() != Some(target.as_str()) { return None; }
+    // Only a fetch that went through, never the ref a failed one left (remote_main takes that for a sync); and main is
+    // where the remote says, now, under its very name (ls-remote also lists refs/heads/x/refs/heads/main): or no answer.
+    let b = main_branch(&root, t);
+    fetch_main(tree, &b).ok()?;
+    let target = git_out(tree, &["rev-parse", "--verify", "-q", &format!("refs/remotes/origin/{b}^{{commit}}")]).ok()?;
+    let own_main = format!("refs/heads/{b}");
+    let at_remote = git_out(tree, &["ls-remote", "origin", &own_main]).ok()?;
+    if !at_remote.lines().any(|l| l.split_once('\t') == Some((target.as_str(), own_main.as_str()))) { return None; }
     let on = |r: &str| git_out(tree, &["merge-base", "--is-ancestor", r, &target]).is_ok();
     let head = git_out(tree, &["rev-parse", "--verify", "-q", "HEAD^{commit}"]).ok()?;
     // Empty when the branch is gone; a git that cannot say is no answer (None), never "gone". for-each-ref also lists
