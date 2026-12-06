@@ -97,7 +97,7 @@ fn own_terminal(t: &Task, api: &crate::herdr::Herdr, pane: &str) -> Option<Strin
 /// The processes of the task's own agent in its pane, the only ones that may be stopped: read while the pane's terminal
 /// is the agent's, before and after (a terminal that took the pane's id over in between is seen), and the agent there
 /// the one the task named. None: not its own, or herdr cannot say; then nothing is stopped.
-fn owned_pids(t: &Task, api: &crate::herdr::Herdr, pane: &str, a: Option<&Value>) -> Option<(String, Vec<i64>)> {
+pub(crate) fn owned_pids(t: &Task, api: &crate::herdr::Herdr, pane: &str, a: Option<&Value>) -> Option<(String, Vec<i64>)> {
     let (named, there) = (t.at("link").t("agent"), a.map(|a| a.t("name")).unwrap_or_default());
     if !(named.is_empty() || there.is_empty() || named == there) { return None; }
     let term = own_terminal(t, api, pane)?;

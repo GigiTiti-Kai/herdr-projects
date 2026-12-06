@@ -86,8 +86,10 @@ A long conversation costs more with every step: each request reads the whole con
   waits for you.
   The note is kept beside the task, `handover-<n>.md` in its folder.
 - **The count**: `limit.tokens` counts again from zero for the new session. `limit.total` never does: it counts every
-  session together, and unlike `limit.tokens` it is a hard cap: it is counted every 15 seconds while an agent or a
-  reviewer works, and past it the one at work is stopped at once, mid-turn, its work kept. The tokens of the session that was stopped all count, also what it wrote in its last seconds.
+  session together, and unlike `limit.tokens` it is a hard cap: it is counted every 15 seconds while the agent works,
+  and past it the agent is stopped at once, mid-turn, its work kept. It is stopped by ending its own processes (those
+  read while its pane is its terminal), not by a key its terminal may miss; the task is marked stopped only once every
+  one of them has ended, and the next pass tries again until then. A reviewer is stopped at the end of its review. The tokens of the session that was stopped all count, also what it wrote in its last seconds.
 - **How many**: at most `limit.handovers` (2 by default) since you last carried on after a limit. Then near the limit
   nothing more happens: at the limit the task stops and waits for you under "needs you", as below, with the count in
   its line (`stopped at 5m tokens after 2 fresh sessions`). Your word (a reply, "continue", "take it as it is") gives

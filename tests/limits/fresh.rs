@@ -241,6 +241,35 @@ fn past_limit_total_mid_turn_the_agent_is_stopped_at_once() {
 }
 
 #[test]
+fn past_limit_total_it_is_marked_stopped_only_once_its_own_processes_ended_and_another_terminal_is_left_alone() {
+    let w = world();
+    unsafe { std::env::set_var("HERDR_PROJECTS_QUIT_MS", "0") } // no wait for a process that does not end
+    let id = at_work(&w, json!({ "limit.total": "400k" }), json!([]));
+    spends(&w, &id, 1, 410000);
+    let pane = task(&id).at("link").t("pane");
+    let set = |k: &str, v: Value| w.patch(|s| { for x in s["panes"].as_array_mut().unwrap() { if x.s("pane_id") == pane { if v.is_null() { x.as_object_mut().unwrap().remove(k); } else { x[k] = v.clone(); } } } });
+    // a process of it that does not end: nothing is marked, and the next pass tries again
+    set("frontPid", json!(77)); w.patch(|s| { for x in s["panes"].as_array_mut().unwrap() { if x.s("pane_id") == pane { x["agent"]["pid"] = json!(77); } } });
+    tick(&w, 1);
+    assert_eq!(settle(&id).s("stage"), "working");
+    set("frontPid", Value::Null);
+    tick(&w, 2);
+    assert_eq!((settle(&id).s("stage"), task(&id).t("msg")), ("stopped", "stopped at 400k tokens in all".to_string()));
+}
+
+#[test]
+fn past_limit_total_an_agent_herdr_shows_in_another_terminal_is_not_stopped() {
+    let w = world();
+    let id = at_work(&w, json!({ "limit.total": "400k" }), json!([]));
+    spends(&w, &id, 1, 410000);
+    let pane = task(&id).at("link").t("pane");
+    w.patch(|s| { for x in s["panes"].as_array_mut().unwrap() { if x.s("pane_id") == pane { x["swapOnInfo"] = json!("term_foreign"); } } });
+    tick(&w, 1);
+    let t = settle(&id);
+    assert_eq!((w.state().arr("killed").to_vec(), t.t("stage"), calls(&w).iter().any(|c| c.starts_with("agent send-keys") || c.starts_with("pane send-keys"))), (vec![], "working".into(), false));
+}
+
+#[test]
 fn with_limit_handovers_0_nothing_happens_near_the_limit_as_before() {
     let w = world();
     let id = at_work(&w, json!({ "limit.tokens": "500k", "limit.handovers": 0 }), json!([]));

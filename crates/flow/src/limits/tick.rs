@@ -42,9 +42,9 @@ pub fn limits_tick(rows: &[Obj], now: i64, carry_on: Option<&dyn Fn(&str)>) {
         if (tokens != NONE || setting_text("limit.total", Some(r)) != NONE) && !within(COUNTED_AT.lock().unwrap().get(&id).copied(), now, COUNT) {
             COUNTED_AT.lock().unwrap().insert(id.clone(), now);
             let t = count(&id, role, 300);
-            // Past `limit.total` the agent or the reviewer is stopped at once, mid-turn: every session together is
-            // the hard cap.
-            if let Some((_, total, used)) = t.as_ref().and_then(which).filter(|w| w.0 == "total" && at_work) { stop_at(&id, "total", &total, used, StopHow { role: role.into(), ..Default::default() }); continue; }
+            // Past `limit.total` the working agent is stopped at once, mid-turn, by a runner of its own that ends its
+            // processes (limits/total.rs): every session together is the hard cap. A reviewer stops at its review's end.
+            if role == "agent" && t.as_ref().and_then(which).is_some_and(|w| w.0 == "total") { spawn_claimed("total", &id, &[]); continue; }
             // Near its limit, mid-turn: its agent is started afresh, by a runner of its own (limits/fresh.rs).
             if role == "agent" && at_work && t.as_ref().and_then(due).is_some() { spawn_claimed("fresh", &id, &[]); }
         }

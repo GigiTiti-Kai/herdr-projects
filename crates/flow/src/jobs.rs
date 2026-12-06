@@ -21,6 +21,8 @@ pub fn run_job(job: &str, id: &str, extra: &[String]) -> i32 {
         "pipeline" => crate::finish::pipeline::pipeline_job(&id),
         // Near its token limit, its agent started afresh (limits/fresh.rs).
         "fresh" => crate::limits::fresh::fresh_job(&id),
+        // Past limit.total, its agent stopped mid-turn (limits/total.rs).
+        "total" => crate::limits::total::total_job(&id),
         "chatreview" => crate::finish::chat::chat_review_job(&id),
         "sync" => crate::finish::sync_job::sync_job(&id, has("--force")),
         "compare" => crate::attempts::compare::compare_job(&id),

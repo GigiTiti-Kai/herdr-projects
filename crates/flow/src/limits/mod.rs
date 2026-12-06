@@ -6,3 +6,4 @@ pub mod run;
 pub mod shown;
 pub mod spent;
 pub mod tick;
+pub mod total;
