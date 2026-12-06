@@ -1,6 +1,6 @@
 //! Work merged outside the board (finish/landed.rs): a worktree left detached by a merge of the agent's own (`/land`,
-//! FLS-111, FLS-112) is done when main, fetched and named by the remote, holds it and the task's branch. Nothing is cleaned up
-//! by itself: its worktree and branch are kept for you. Work not on main, or a main that cannot
+//! FLS-111, FLS-112) is done when main, fetched and named by the remote, holds it and the task's branch. It is cleaned up
+//! as a merged pull request is (housekeeping/prs.rs), and a branch that moved since is kept. Work not on main, or a main that cannot
 //! be fetched, stays on the wrong branch.
 use crate::common;
 use common::*;
@@ -20,10 +20,11 @@ fn landed_itself(then: Value) -> Value {
 fn has_branch(w: &World, b: &str) -> bool { git(&w.root, &["for-each-ref", "--format=%(refname)", "refs/heads"]).lines().any(|r| r == format!("refs/heads/{b}")) }
 /// Failed as before, with its worktree and branch left as they were.
 fn wrong_branch(t: &Obj) { assert_eq!(t.s("stage"), "failed", "{}", t.s("msg")); assert_eq!(t.at("failure").s("title"), "Task is on the wrong branch"); assert!(!t.b("prMerged")); assert!(Path::new(t.s("worktree")).exists()); }
-/// Done as merged, with its worktree kept: nothing of it is cleaned up by itself.
+/// Done as merged, and cleaned up as a merged pull request is: worktree and branch gone.
 fn merged_outside(w: &World, id: &str) -> Obj {
     let t = done_as_merged(w, id);
-    assert!(Path::new(t.s("worktree")).exists() && t.at("tidy").is_null() && t.s("msg").contains("Kept: its worktree"), "{}", t.s("msg"));
+    assert_eq!(git(&w.root, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1, "only your checkout is left: {}", t.s("msg"));
+    assert!(t.at("worktree").is_null() && !t.b("kept") && !has_branch(w, t.s("branch")), "cleaned up: {}", t.s("msg"));
     t
 }
 fn done_as_merged(w: &World, id: &str) -> Obj {
@@ -46,23 +47,12 @@ fn work_merged_outside_the_board_that_left_its_worktree_detached_is_done_not_on_
 }
 
 #[test]
-fn work_merged_outside_the_board_whose_branch_is_still_there_leaves_branch_and_worktree_alone() {
+fn work_merged_outside_the_board_whose_branch_is_still_there_and_on_main_is_cleaned_up_with_it() {
     let w = pr_world();
     w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], ["checkout", "-q", "-b", "other"]]))] }));
     let id = w.add("Branch kept");
     delegate(&id);
-    let t = merged_outside(&w, &id);
-    assert!(has_branch(&w, t.s("branch")) && t.s("msg").contains(&format!("and branch {}", t.s("branch"))), "{}", t.s("msg"));
-}
-
-#[test]
-fn work_merged_outside_the_board_on_another_branch_its_own_gone_keeps_its_worktree() {
-    let w = pr_world();
-    w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], ["checkout", "-q", "-b", "other"], ["branch", "-q", "-D", "@{-1}"]]))] }));
-    let id = w.add("Other branch");
-    delegate(&id);
     merged_outside(&w, &id);
-    assert!(has_branch(&w, "other"));
 }
 
 #[test]
