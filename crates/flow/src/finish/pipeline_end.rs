@@ -10,6 +10,7 @@ use crate::err::Res;
 use crate::flow;
 use crate::gate;
 use crate::json::*;
+use crate::limits::fresh::fresh_session;
 use crate::limits::reached::{stop_at, tokens_over, StopHow};
 use crate::runner::Guard;
 use crate::store::reviews::{log_kept, log_review, review_round};
@@ -112,6 +113,11 @@ pub fn after_review(c: Ctx, g: &mut Guard) -> Res<()> {
     let fresh = review.as_ref().map(|r| !r.b("keptAt")).unwrap_or(false);
     // The task's tokens, the reviewer's now among them. At the limit the task stops here, under "needs you".
     let over = tokens_over(id, "");
+    // Findings that go back to an agent near its token limit go to a fresh session of it instead (limits/fresh.rs).
+    if let Some(rv) = review.as_ref().filter(|_| fresh && !passed && rounds < max) {
+        let mut stale = rv.as_object().cloned().unwrap_or_default(); stale.put("stale", true);
+        if fresh_session(id, g, &gate::review_message(rv, false), |t| { t.put("review", stale); t.put("reviewRounds", rounds + 1); })? { return Ok(()); }
+    }
     if let (Some((limit, used)), Some(rv)) = (&over, &review) { if fresh && !passed && rounds < max {
         let stat = change.as_ref().map(|x| x.at("stat").clone()).unwrap_or(Value::Null);
         g.set(|t| { t.put("review", rv.clone()); t.put("stat", stat.clone()); })?;

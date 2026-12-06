@@ -1,12 +1,16 @@
 # Limits: time and tokens
 
-**Two settings put a cap on what a task may cost.** When a task reaches one, its agent is stopped, its work is kept, and
-it waits for you. Nothing is merged. Both are `none` until you set them, so a board that sets neither works as before.
+**Three settings put a cap on what a task may cost.** When a task reaches one, its agent is stopped, its work is kept,
+and it waits for you. Nothing is merged. All three are `none` until you set them, so a board that sets none works as
+before. A fourth, `limit.handovers`, lets the board start the agent afresh near `limit.tokens` before it stops
+([a fresh session near the limit](#a-fresh-session-near-the-limit)).
 
 | Setting | Values | Means |
 |---|---|---|
 | `limit.time` | a time (`2h`, `45m`, `90s`) or `none` | the longest one run of an agent may take |
-| `limit.tokens` | a count (`2m`, `500k`, `1.5m`) or `none` | the most tokens a task may use, in all |
+| `limit.tokens` | a count (`2m`, `500k`, `1.5m`) or `none` | the most tokens a task may use, in all (since its last fresh session, when it had one) |
+| `limit.handovers` | a count, `2` by default; `0` for never | how many times the agent is started afresh near `limit.tokens` |
+| `limit.total` | a count (`10m`, `15m`) or `none` | the most tokens a task may use, every fresh session together |
 
 ```
 herdr-projects set limit.time 2h                      # for every task of yours
@@ -51,6 +55,35 @@ Where the tokens run out decides what stops:
   ending as done. Carrying on is what ends it.
 - **A turn the provider cut off**, the agent's or the reviewer's, is not retried by itself on a task at its limit.
 
+## A fresh session near the limit
+
+A long conversation costs more with every step: each request reads the whole conversation again. So near
+`limit.tokens` the board starts the agent afresh, with an empty conversation, instead of letting it run into the limit.
+
+- **When**: the task has used 85% of `limit.tokens` and either its agent is at work (the board counts every 15 seconds
+  while it works), or a review failed and its findings would go back to the agent.
+- **What**: the agent is stopped, and the same program starts again in the same pane, worktree and branch, with a new
+  conversation. It is given a hand-over note: the task as it was given, that it is a fresh session (the first of at
+  most 2) and why, the worktree and branch, its commits on the branch, how many files are changed and not committed,
+  what its screen showed last, its last message, and the open findings. Nothing is committed, pushed or thrown away.
+  The note is kept beside the task, `handover-<n>.md` in its folder.
+- **The count**: `limit.tokens` counts again from zero for the new session. `limit.total` never does: it counts every
+  session together. The tokens of the session that was stopped all count, also what it wrote in its last seconds.
+- **How many**: at most `limit.handovers` (2 by default) since you last carried on after a limit. Then near the limit
+  nothing more happens: at the limit the task stops and waits for you under "needs you", as below, with the count in
+  its line (`stopped at 5m tokens after 2 fresh sessions`). Your "continue" gives it its fresh sessions once more.
+  `limit.handovers 0` turns them off.
+- **What it may cost**: at most `limit.handovers` + 1 times `limit.tokens`, plus what one turn passes it by, unless
+  `limit.total` is lower. Set `limit.total` when you want one number for the whole task.
+- **Not for**: a task done several times at once, a planner, a chat, a parked task, or a program whose tokens cannot
+  be counted. Those stop at their limit as before. Nor for the reviewer: a review is one conversation of its own.
+- **What is lost**: what the stopped agent had in mind and had not written down. Its changes stay in the worktree.
+
+**A fresh session is not a way to give an agent a bigger task.** Split a big task into small ones from the start, as
+before: each small task has its own review, and its agent knows all of it. A fresh session knows only its note and what
+is in the worktree, reads the code again, and pays for that. It is a safety net for a task that turned out bigger than
+it looked, not a plan.
+
 ## Carrying on
 
 | You want | Do |
@@ -79,7 +112,11 @@ Stopping the task yourself (`Ctrl+X`, `herdr-projects stop <id>`) takes the limi
 - **The row** says it from four fifths on, before what the agent is doing: `1h40m of its 2h · Running the tests`.
 - **A stopped task** has a part of its own, "Stopped at a limit": what stopped it, what it had used, and the three ways
   on.
-- **`details <id>`** has a `limits` entry: each limit, what has been used against it, and the stop if there was one.
+- **A fresh session** says so on the row while the new one starts: `a fresh session of claude took over: near its 5m
+  token limit, with 4.3m used`. The task panel lists it under "Took over".
+- **`details <id>`** has a `limits` entry: each limit, what has been used against it (`total` too), the fresh sessions
+  made and the most there may be (`freshSessions: { made, most }`), and the stop if there was one. Each fresh session
+  is in its `handovers` too, with `kind: "session"`, why, the tokens it was started at, the limit, and its note.
   **`show <id>`** lists both settings with where each value came from.
 
 The web Board shows the same panel and rows, with "Send back" and "Yes" as buttons for continue and as it is. Its
@@ -140,16 +177,17 @@ Choose the count with that in mind (`show <id>` and the task panel say what a ta
 - **[A plan first](plan.md)**: tokens are counted per conversation file and added up on the task, so a planner's
   conversation is one more file. A run is whatever agent is at work in the task's current stage.
 - **[The fallback agent](fallback.md)**: a stop at a limit is the board's ordinary stop with a mark on it (`limitStop`).
-  A task stopped at its limit is not handed over: it waits for you.
+  A task stopped at its limit is not handed over to another agent: it waits for you. A fresh session near the limit is
+  the same agent again, and is a hand-over of its own kind.
 
 These settings come from the research of task herdr-projects/154.
 
 ## Where it is
 
 - `crates/flow/src/limits/`: `run.rs` (the light part: a run and what counts), `spent.rs` (counting), `reached.rs` (the
-  stop), `tick.rs` (the pass that looks), `shown.rs` (what is shown);
+  stop), `tick.rs` (the pass that looks), `shown.rs` (what is shown), `fresh.rs` (a fresh session near the limit);
 - `crates/flow/src/actions/limits.rs`: continue, and as it is;
 - `crates/core/src/agents/read_tokens.rs`: one counter per program;
 - the token limit is checked at the end of a turn in `crates/flow/src/finish/turn_ended.rs` and
   `crates/flow/src/finish/pipeline.rs`, and before anything merges by itself in `crates/flow/src/finish/auto_merge.rs`;
-- tests: `tests/limits.rs`, `tests/limits_more.rs`, `tests/limits_tokens.rs`.
+- tests: `tests/limits.rs`, `tests/limits/fresh.rs`, `tests/limits_more.rs`, `tests/limits_tokens.rs`.

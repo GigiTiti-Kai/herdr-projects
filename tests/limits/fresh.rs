@@ -1,0 +1,127 @@
+//! limit.handovers: near limit.tokens the agent is started afresh, with a hand-over note, and the count starts again;
+//! at most limit.handovers times, then the task stops at its limit and waits for you; limit.total caps every session
+//! together; findings that would go back to an agent near its limit go to a fresh session of it.
+use crate::common;
+use common::*;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use sw::json::*;
+use sw::limits::run::{total_of, used_of};
+use sw::store::handovers::{handover_line, handovers};
+
+fn line(file: &Path, o: Value) { use std::io::Write; if let Some(d) = file.parent() { std::fs::create_dir_all(d).unwrap(); } std::fs::OpenOptions::new().create(true).append(true).open(file).unwrap().write_all(format!("{o}\n").as_bytes()).unwrap(); }
+/// One turn of `tokens` in the conversation `file`, as Claude Code writes it.
+fn turn(file: &Path, tokens: i64) {
+    let at = sw::clock::now();
+    line(file, json!({ "type": "user", "uuid": format!("u{at}"), "timestamp": sw::clock::iso(at - 1000), "message": { "role": "user", "content": "Go on." } }));
+    line(file, json!({ "type": "assistant", "uuid": format!("a{at}"), "timestamp": sw::clock::iso(at), "message": { "id": format!("msg_{at}"), "role": "assistant", "stop_reason": "end_turn", "usage": { "input_tokens": 10, "cache_creation_input_tokens": 20, "cache_read_input_tokens": tokens - 40, "output_tokens": 10 }, "content": [{ "type": "text", "text": "Done." }] } }));
+}
+fn at_work(w: &World, settings: Value, reviewer: Value) -> String {
+    w.patch(|s| s["pids"] = json!(true)); // its agents are processes the board can end
+    w.script(json!({ "worker": vec![json!({ "status": "working" }); 8], "reviewer": reviewer }));
+    let id = w.add("Long work");
+    delegate_with(&id, settings);
+    assert_eq!(settle(&id).s("stage"), "working");
+    sw::store::marks::set_token(&id, "agent", "tok", 0).unwrap();
+    id
+}
+/// The session on the task now writes `tokens` into a conversation of its own.
+fn spends(w: &World, id: &str, n: usize, tokens: i64) -> PathBuf {
+    let file = w.base.join(format!("conversation-{n}.jsonl"));
+    turn(&file, tokens);
+    sw::store::tasks::patch(id, |t| { t.put("transcript", json!(file.display().to_string())); }).unwrap();
+    file
+}
+fn tick(w: &World, k: i64) { sw::limits::tick::limits_tick(&sw::flow::live::board_for(&w.socket), sw::clock::now() + k * 60000, None); }
+fn sessions(t: &Obj) -> Vec<(String, f64)> { handovers(t).iter().filter(|h| h.s("kind") == "session").map(|h| (h.t("why"), h.f("tokens"))).collect() }
+/// The turn ends now, as the agent's hook and herdr say it.
+fn ends(w: &World, id: &str, file: &Path) {
+    let p = task(id).at("link").t("pane");
+    w.patch(|s| { let seq = s.i("seq") + 1; s["seq"] = json!(seq); for x in s["panes"].as_array_mut().unwrap() { if x.s("pane_id") == p { x["agent"]["status"] = json!("done"); x["agent"]["seq"] = json!(seq); x["agent"]["completion"] = json!(seq); } } });
+    on_pane(w, &p);
+    sw::turn::turn_ended(id, "agent", "tok", 0, &[json!({ "session_id": "s1", "transcript_path": file.display().to_string() }).to_string()]);
+}
+
+#[test]
+fn near_its_token_limit_the_agent_is_started_afresh_twice_then_the_task_stops_and_waits_for_you() {
+    let w = world();
+    let id = at_work(&w, json!({ "limit.tokens": "500k" }), json!([]));
+    // under 85% of the limit nothing happens
+    spends(&w, &id, 1, 400000);
+    tick(&w, 1); settle(&id);
+    assert_eq!(starts(&w), vec!["claude"]);
+    // from 85% on, mid-turn: stopped, and the same program started again with a new conversation and a hand-over note
+    spends(&w, &id, 1, 30000);
+    tick(&w, 2);
+    let t = settle(&id);
+    assert_eq!((t.t("stage"), starts(&w)), ("working".into(), vec!["claude".to_string(), "claude".into()]), "{}", t.at("failure"));
+    assert_eq!(sessions(&t), vec![("near its 500k token limit, with 430k used".to_string(), 430000.0)]);
+    assert_eq!(handover_line(&handovers(&t)[0]), "a fresh session of claude took over: near its 500k token limit, with 430k used");
+    assert_eq!((t.i("freshSessions"), t.at("spent").f("base"), used_of(&t), t.at("transcript").is_null()), (1, 430000.0, 0.0, true));
+    let told = prompts(&w, t.at("link").s("pane")).last().cloned().unwrap_or_default();
+    assert!(told.starts_with("Work board task proj/1, role: agent.\n\nLong work"), "{told}");
+    assert!(told.contains("You are a fresh session of this task's agent (claude), the first of at most 2. The session before you came near the task's token limit (near its 500k token limit, with 430k used)"), "{told}");
+    assert!(told.contains(&format!("in the same folder ({}), on the same branch ({})", t.s("worktree"), t.s("branch"))), "{told}");
+    assert!(told.contains("It committed nothing on this branch yet."), "{told}");
+    assert_eq!(read(Path::new(handovers(&t)[0].s("memo"))), format!("{told}\n"), "the note is kept beside the task");
+    let d = sw::actions::finish_line::details(&id).unwrap();
+    assert_eq!(d.at("limits").at("freshSessions"), &json!({ "made": 1, "most": 2 }));
+    assert_eq!(d.arr("handovers")[0].t("words"), "a fresh session of claude took over: near its 500k token limit, with 430k used");
+    // the second time
+    spends(&w, &id, 2, 450000);
+    tick(&w, 3);
+    let t = settle(&id);
+    assert_eq!((starts(&w).len(), t.i("freshSessions"), t.at("spent").f("base")), (3, 2, 880000.0));
+    assert!(prompts(&w, t.at("link").s("pane")).last().unwrap().contains("the second of at most 2"));
+    // used up: near the limit it goes on, and at the limit it stops and waits for you, as it always did
+    let file = spends(&w, &id, 3, 450000);
+    tick(&w, 4);
+    assert_eq!(settle(&id).s("stage"), "working");
+    assert_eq!(starts(&w).len(), 3, "no third fresh session");
+    turn(&file, 100000);
+    ends(&w, &id, &file);
+    let t = settle(&id);
+    assert_eq!((t.t("stage"), t.t("msg"), row(&id).t("state")), ("stopped".into(), "stopped at 500k tokens after 2 fresh sessions".into(), "blocked".into()), "{}", t.at("failure"));
+    assert_eq!((t.at("limitStop").f("used"), t.at("limitStop").i("freshSessions"), total_of(&t)), (550000.0, 2, 1430000.0));
+    // your "continue" gives it its limit and its fresh sessions once more
+    sw::actions::limits::carry_on(&id, false).unwrap();
+    let t = task(&id);
+    assert_eq!((t.t("stage"), t.has("freshSessions"), used_of(&t)), ("working".into(), false, 0.0));
+}
+
+#[test]
+fn findings_for_an_agent_near_its_limit_go_to_a_fresh_session_and_limit_total_caps_every_session_together() {
+    let w = world();
+    let fail = json!({ "verdict": { "meets": false, "findings": [{ "severity": "major", "subject": "The file says v1, the task asked for v2", "where": "f.txt:1", "proof": "cat f.txt" }], "text": "Not what was asked." } });
+    let id = at_work(&w, json!({ "limit.tokens": "500k", "limit.total": "800k" }), json!([fail]));
+    // its turn ends at 90% of the limit: checked and reviewed; the findings go to a fresh session, not the old one
+    let tree = PathBuf::from(task(&id).s("worktree"));
+    std::fs::write(tree.join("f.txt"), "v1\n").unwrap();
+    git(&tree, &["add", "f.txt"]); git(&tree, &["commit", "-qm", "v1"]);
+    let file = spends(&w, &id, 1, 450000);
+    ends(&w, &id, &file);
+    let t = settle(&id);
+    assert_eq!((t.t("stage"), starts(&w).len(), t.i("reviewRounds"), t.at("review").b("stale")), ("working".into(), 2, 1, true), "{}", t.at("failure"));
+    assert_eq!(sessions(&t), vec![("near its 500k token limit, with 450k used".to_string(), 450000.0)]);
+    let told = prompts(&w, t.at("link").s("pane")).last().cloned().unwrap_or_default();
+    assert!(told.contains("The file says v1, the task asked for v2"), "{told}");
+    // the new session comes near its own limit, but every session together is at limit.total: no fresh session, and at
+    // the end of its turn it stops at the total
+    let file = spends(&w, &id, 2, 430000);
+    tick(&w, 1);
+    assert_eq!((settle(&id).s("stage"), starts(&w).len()), ("working", 2));
+    ends(&w, &id, &file);
+    let t = settle(&id);
+    assert_eq!((t.t("stage"), t.t("msg"), t.at("limitStop").t("what")), ("stopped".into(), "stopped at 800k tokens in all after 1 fresh session".into(), "total".into()), "{}", t.at("failure"));
+    let d = sw::actions::finish_line::details(&id).unwrap();
+    assert_eq!(d.at("limits").at("total"), &json!({ "limit": "800k", "used": 880000.0 }));
+}
+
+#[test]
+fn with_limit_handovers_0_nothing_happens_near_the_limit_as_before() {
+    let w = world();
+    let id = at_work(&w, json!({ "limit.tokens": "500k", "limit.handovers": 0 }), json!([]));
+    spends(&w, &id, 1, 480000);
+    tick(&w, 1);
+    assert_eq!((settle(&id).s("stage"), starts(&w).len(), handovers(&task(&id)).len()), ("working", 1, 0));
+}

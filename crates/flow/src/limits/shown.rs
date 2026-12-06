@@ -34,11 +34,15 @@ pub fn limits_of(t: &Task, now: i64) -> Option<Value> {
 /// One limit as the panel says it: "1h12m of 2h, this run", "1.2m of 2m".
 pub fn time_line(x: &Value) -> String { format!("{} of {}, this run", time_say(x.i("used")), x.s("limit")) }
 pub fn tokens_line(x: &Value, counted: bool) -> String { if counted { format!("{} of {}", tokens_say(x.f("used")), x.s("limit")) } else { format!("not counted for this program · limit {}", x.s("limit")) } }
-/// For `details`: the limits as they stand, what has been used, and the stop when one was reached.
+/// For `details`: the limits as they stand, what has been used, the fresh sessions, and the stop when one was reached.
+/// (Each fresh session, with why and the tokens it was started at, is among `details`' `handovers`.)
 pub fn limits_detail(t: &Task, now: i64) -> Value {
     let running = !run_role(t).is_empty();
     let time = if running { run_time(t) } else { setting_text("limit.time", Some(t)) };
-    let mut out = obj(json!({ "time": { "limit": time }, "tokens": { "limit": setting_text("limit.tokens", Some(t)), "used": used_of(t), "total": t.at("spent").f("total") } }));
+    let mut out = obj(json!({ "time": { "limit": time }, "tokens": { "limit": setting_text("limit.tokens", Some(t)), "used": used_of(t), "total": t.at("spent").f("total") },
+        "total": { "limit": setting_text("limit.total", Some(t)), "used": total_of(t) },
+        // the fresh sessions the board started near `limit.tokens` since you last carried on, and how many it may
+        "freshSessions": { "made": t.i("freshSessions"), "most": setting_text("limit.handovers", Some(t)).parse::<i64>().unwrap_or(0) } }));
     if running { let r = ran_for(t, now); out.obj_mut("time").put("usedMs", r); out.obj_mut("time").put("used", time_say(r)); }
     if stopped_at_limit(t) { let mut s = t.o("limitStop").cloned().unwrap_or_default(); s.put("line", t.at("msg").clone()); out.put("stopped", s); }
     Value::Object(out)
