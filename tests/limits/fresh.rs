@@ -210,7 +210,7 @@ fn a_process_of_the_agent_that_does_not_end_keeps_the_fresh_session_from_startin
     let id = at_work(&w, json!({ "limit.tokens": "500k" }), json!([]));
     spends(&w, &id, 1, 450000);
     let pane = task(&id).at("link").t("pane");
-    w.patch(|s| { for x in s["panes"].as_array_mut().unwrap() { if x.s("pane_id") == pane { x["frontPid"] = json!(77); x["agent"]["pid"] = json!(77); } } }); // herdr loses the agent as it is ended, its process stays
+    w.patch(|s| { for x in s["panes"].as_array_mut().unwrap() { if x.s("pane_id") == pane { x["frontPid"] = json!(77); x["frontName"] = json!("claude"); x["agent"]["pid"] = json!(77); } } }); // herdr loses the agent as it is ended, its process stays
     tick(&w, 1);
     let t = settle(&id);
     assert_eq!((starts(&w).len(), handovers(&t).len(), t.t("stage"), t.at("failure").t("title")), (1, 0, "failed".into(), "Could not stop the agent for a fresh session".into()), "{}", t.at("failure"));
@@ -253,12 +253,16 @@ fn past_limit_total_only_the_agent_herdr_shows_is_ended_and_it_is_marked_stopped
     set("frontPid", json!(77)); set("agent", Value::Null);
     tick(&w, 1);
     assert_eq!((settle(&id).s("stage"), w.state().arr("killed").to_vec()), ("working", vec![]));
-    // herdr shows the agent again, and it does not end: nothing is marked, and the next pass tries again
-    set("agent", json!({ "kind": "claude", "name": agent.t("name"), "status": "working", "pid": 77 }));
+    // its agent stopped with Ctrl-Z, a command of yours in front of it: herdr still names the agent, nothing is ended
+    set("agent", agent.clone()); set("frontName", json!("sleep"));
     tick(&w, 2);
-    assert_eq!(settle(&id).s("stage"), "working");
-    set("frontPid", Value::Null); set("agent", agent);
+    assert_eq!((settle(&id).s("stage"), w.state().arr("killed").to_vec()), ("working", vec![]));
+    // the agent in front again, and it does not end: nothing is marked, and the next pass tries again
+    set("agent", json!({ "kind": "claude", "name": agent.t("name"), "status": "working", "pid": 77 })); set("frontName", json!("claude"));
     tick(&w, 3);
+    assert_eq!(settle(&id).s("stage"), "working");
+    set("frontPid", Value::Null); set("frontName", Value::Null); set("agent", agent);
+    tick(&w, 4);
     assert_eq!((settle(&id).s("stage"), task(&id).t("msg")), ("stopped", "stopped at 400k tokens in all".to_string()));
 }
 

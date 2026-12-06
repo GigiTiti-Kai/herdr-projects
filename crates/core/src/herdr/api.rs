@@ -97,6 +97,16 @@ impl Herdr {
         let shell = i.i("shell_pid");
         Some(i.arr("foreground_processes").iter().map(|p| p.i("pid")).filter(|p| *p > 1 && *p != shell).collect())
     }
+    /// The pane's foreground but its shell: (whether the program `program` is among it, by its name or a word of its
+    /// command line such as `node …/codex`; their pids). None when herdr does not say.
+    pub fn front_of(&self, id: &str, program: &str) -> Option<(bool, Vec<i64>)> {
+        let i = self.process_info(id)?;
+        let shell = i.i("shell_pid");
+        let front: Vec<&Value> = i.arr("foreground_processes").iter().filter(|p| p.i("pid") > 1 && p.i("pid") != shell).collect();
+        let base = |s: &str| s.rsplit('/').next().unwrap_or(s).to_string();
+        let is_it = |p: &&Value| p.s("name") == program || p.arr("argv").iter().any(|a| base(a.s("")) == program || a.as_str().map(base).as_deref() == Some(program));
+        Some((front.iter().any(is_it), front.iter().map(|p| p.i("pid")).collect()))
+    }
     /// Have these processes ended: none of them in the pane's foreground any more, and none alive on this machine (a
     /// test's herdr answers for the first only). Herdr not saying is not ended.
     pub fn pids_gone(&self, id: &str, pids: &[i64]) -> bool {
