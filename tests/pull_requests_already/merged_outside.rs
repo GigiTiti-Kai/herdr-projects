@@ -1,6 +1,6 @@
 //! Work merged outside the board (finish/landed.rs): a worktree left detached by a merge of the agent's own (`/land`,
-//! FLS-111, FLS-112) is done when main, fetched and named by the remote, holds it and the task's branch. A detached
-//! worktree is kept, and its clean-up deletes nothing that took a commit since. Work not on main, or a main that cannot
+//! FLS-111, FLS-112) is done when main, fetched and named by the remote, holds it and the task's branch. Cleaned up only
+//! when its branch is gone; a detached worktree, or a branch still there, is kept. Work not on main, or a main that cannot
 //! be fetched, stays on the wrong branch.
 use crate::common;
 use common::*;
@@ -46,23 +46,26 @@ fn work_merged_outside_the_board_that_left_its_worktree_detached_is_done_not_on_
 }
 
 #[test]
-fn work_merged_outside_the_board_whose_branch_is_still_there_and_on_main_is_done_too() {
+fn work_merged_outside_the_board_whose_branch_is_still_there_leaves_branch_and_worktree_alone() {
+    // git deletes a branch only after a look at it: a commit added in between would go with it, so none is deleted
     let w = pr_world();
-    w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], ["checkout", "-q", "--detach"]]))] }));
+    w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], ["checkout", "-q", "-b", "other"]]))] }));
     let id = w.add("Branch kept");
     delegate(&id);
-    merged_outside(&w, &id);
+    let t = done_as_merged(&w, &id);
+    assert!(has_branch(&w, t.s("branch")) && Path::new(t.s("worktree")).exists() && t.s("msg").contains(&format!("Kept: branch {}", t.s("branch"))), "{}", t.s("msg"));
+    assert!(t.at("tidy").is_null());
 }
 
 #[test]
-fn work_merged_outside_the_board_on_another_branch_is_cleaned_up_with_its_own_branch() {
+fn work_merged_outside_the_board_on_another_branch_its_own_gone_is_cleaned_up() {
     let w = pr_world();
-    w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], ["checkout", "-q", "-b", "other"]]))] }));
+    w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], ["checkout", "-q", "-b", "other"], ["branch", "-q", "-D", "@{-1}"]]))] }));
     let id = w.add("Other branch");
     delegate(&id);
     let t = done_as_merged(&w, &id);
     assert_eq!(git(&w.root, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1, "only your checkout is left");
-    assert!(t.at("worktree").is_null() && !has_branch(&w, t.s("branch")) && !t.b("kept"), "cleaned up: {}", t.s("msg"));
+    assert!(t.at("worktree").is_null() && !t.b("kept"), "cleaned up: {}", t.s("msg"));
 }
 
 #[test]
