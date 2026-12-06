@@ -63,33 +63,40 @@ A long conversation costs more with every step: each request reads the whole con
 - **When**: the task has used 85% of `limit.tokens` and either its agent is at work on a turn the board gave it (the
   board counts every 15 seconds while it works), or a review failed and its findings would go back to the agent. A turn
   of yours (a reply, words typed in its terminal, a message it has not taken yet, a chat with it while its work is
-  reviewed) is not cut short: your words are in no note. It runs to its end, and stops there at the limit as before. Neither is a turn whose end was already reported.
+  reviewed) is not cut short: your words are in no note. It runs to its end, and stops there at the limit as before.
+  Neither is a turn whose end was already reported.
 - **What**: the agent is stopped, and the same program starts again in the same pane, worktree and branch, with a new
-  conversation. It is given a hand-over note: the task as it was given, that it is a fresh session (the first of at
-  most 2) and why, the worktree and branch, its commits on the branch, the files changed and not committed, where it
-  stood in the turn it was stopped in (all it wrote in that turn and its last plan or to-do list, read from its saved
-  conversation: Claude Code, Codex and pi; for another program its last message; past 40,000 characters the oldest of
-  its words are left out, and the note says how many and where its whole conversation is), its last message before,
-  and the open findings. Nothing of its screen goes in it. Nothing is committed, pushed or thrown away. Only the task's own
-  agent's processes are stopped, read while its pane's terminal is the one its agent was seen in: when another terminal
-  has taken the pane's id over, nothing is stopped and nothing happens. Every one of those processes must have ended
-  before anything new starts; one that does not end fails the task (`Could not stop the agent for a fresh session`).
-  The start itself looks again before each step that types or starts something in the pane, and the note goes only to
-  an agent herdr shows in that same terminal: when the pane has become another terminal's meanwhile, nothing is typed
-  there and the task fails with its old conversation back.
-  **What this cannot close**: herdr addresses a pane only by its id (no request takes a terminal), and it hands a
-  closed pane's id to the next pane opened in its space. Between the board's last look and the step itself there is
-  still the time of one call to herdr. Every other start in the same pane (a retry, a fallback agent) has the same gap.
+  conversation. Nothing is committed, pushed or thrown away.
+- **The note** it is given: the task as it was given, that it is a fresh session (the first of at most 2) and why, the
+  worktree and branch, its commits on the branch, the files changed and not committed, where it stood in the turn it
+  was stopped in (all it wrote in that turn and its last plan or to-do list, read from its saved conversation: Claude
+  Code, Codex and pi; for another program its last message; past 40,000 characters the oldest of its words are left
+  out, and the note says how many and where its whole conversation is), its last message before, and the open
+  findings. Nothing of its screen goes in it. The note is kept beside the task, `handover-<n>.md` in its folder.
+- **Only its own agent**: the processes stopped are those read while the pane's terminal is the one its agent was seen
+  in; when another terminal has the pane's id, nothing is stopped and nothing happens. Every one of them must have
+  ended before anything new starts; one that does not end fails the task (`Could not stop the agent for a fresh
+  session`). The start looks again before each step that types or starts something in the pane, and the note goes only
+  to an agent herdr shows in that same terminal: when the pane has become another terminal's meanwhile, nothing is
+  typed there and the task fails with its old conversation back.
+- **What is left**: herdr addresses a pane only by its id (no request takes a terminal). The herdr this board is used
+  with does not give a closed pane's id to another pane: pane numbers in a workspace only go up, and are kept across a
+  restart. Two ways remain for an id to name another terminal: herdr restarted and restored the pane with a new
+  terminal, or, after a restart, a new workspace took the number of one closed before it (workspace numbers are not
+  kept across a restart). The board's look at the terminal catches both, except in the time of one call to herdr
+  between that look and the step. Every other start in the same pane (a retry, a fallback agent) has the same gap.
   Closing it needs herdr to refuse a step when the pane's terminal is not the one named.
 - **Past `limit.total`**: the stopped agent's conversation is read to its end before the fresh session starts. When
   what it wrote last took the task past `limit.total`, no fresh session is started: the task stops at its total and
   waits for you.
-  The note is kept beside the task, `handover-<n>.md` in its folder.
-- **The count**: `limit.tokens` counts again from zero for the new session. `limit.total` never does: it counts every
-  session together, and unlike `limit.tokens` it is a hard cap: it is counted every 15 seconds while the agent works,
-  and past it the agent is stopped at once, mid-turn, its work kept. It is stopped by ending its own processes (those
-  read while its pane is its terminal), not by a key its terminal may miss; the task is marked stopped only once every
-  one of them has ended, and the next pass tries again until then. A reviewer is stopped at the end of its review. The tokens of the session that was stopped all count, also what it wrote in its last seconds.
+- **The count**: `limit.tokens` counts again from zero for the new session; the tokens of the session that was stopped
+  all count, also what it wrote in its last seconds. `limit.total` never counts again: it counts every session
+  together, and unlike `limit.tokens` it is a hard cap. It is counted every 15 seconds while the agent works, and past
+  it the agent is stopped at once, mid-turn, its work kept: by ending its own processes (those read while its pane is
+  its terminal and herdr shows its agent there), not by a key its terminal may miss. The task is marked stopped only
+  once every one of them has ended; until then the next pass tries again. While herdr shows no agent there, nothing is
+  ended (what runs may be anything) and an agent that exited is stopped at the finish line. A reviewer is stopped at
+  the end of its review.
 - **How many**: at most `limit.handovers` (2 by default) since you last carried on after a limit. Then near the limit
   nothing more happens: at the limit the task stops and waits for you under "needs you", as below, with the count in
   its line (`stopped at 5m tokens after 2 fresh sessions`). Your word (a reply, "continue", "take it as it is") gives

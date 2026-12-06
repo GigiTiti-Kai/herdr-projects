@@ -102,8 +102,9 @@ pub fn start_agent(id: &str, g: &mut Guard, prompt: &str, resume: Option<&str>) 
         // A line editor held the start as one more line of the command before it (ble.sh, PRJ-23): the hook was not why.
         let held = crate::herdr::shell_ready::multiline(&screen);
         if (!hooked && !held) || e.msg.contains("canonical mode") { return Err(e); } // its shell was never at its prompt: tried again already
+        ours()?;
         start_failed::tidy(&api, &pane, &screen);
-        if held { export("r")?; } else { hooked = false; }
+        if held { ours()?; export("r")?; } else { hooked = false; }
         start_with(hooked)?;
     }
     // herdr calls the program ready before it has drawn anything; text typed that early loses its enter (submit.rs).

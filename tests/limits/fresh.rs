@@ -241,20 +241,24 @@ fn past_limit_total_mid_turn_the_agent_is_stopped_at_once() {
 }
 
 #[test]
-fn past_limit_total_it_is_marked_stopped_only_once_its_own_processes_ended_and_another_terminal_is_left_alone() {
+fn past_limit_total_only_the_agent_herdr_shows_is_ended_and_it_is_marked_stopped_only_once_that_ended() {
     let w = world();
     unsafe { std::env::set_var("HERDR_PROJECTS_QUIT_MS", "0") } // no wait for a process that does not end
     let id = at_work(&w, json!({ "limit.total": "400k" }), json!([]));
     spends(&w, &id, 1, 410000);
     let pane = task(&id).at("link").t("pane");
     let set = |k: &str, v: Value| w.patch(|s| { for x in s["panes"].as_array_mut().unwrap() { if x.s("pane_id") == pane { if v.is_null() { x.as_object_mut().unwrap().remove(k); } else { x[k] = v.clone(); } } } });
-    // herdr does not show the agent for a moment, and a process of it still runs and does not end: nothing is marked,
-    // and the next pass tries again
+    let agent = w.state().arr("panes").iter().find(|x| x.s("pane_id") == pane).unwrap().at("agent").clone();
+    // herdr shows no agent there, and something else runs in its terminal: nothing is ended, nothing is marked
     set("frontPid", json!(77)); set("agent", Value::Null);
     tick(&w, 1);
-    assert_eq!(settle(&id).s("stage"), "working");
-    set("frontPid", Value::Null);
+    assert_eq!((settle(&id).s("stage"), w.state().arr("killed").to_vec()), ("working", vec![]));
+    // herdr shows the agent again, and it does not end: nothing is marked, and the next pass tries again
+    set("agent", json!({ "kind": "claude", "name": agent.t("name"), "status": "working", "pid": 77 }));
     tick(&w, 2);
+    assert_eq!(settle(&id).s("stage"), "working");
+    set("frontPid", Value::Null); set("agent", agent);
+    tick(&w, 3);
     assert_eq!((settle(&id).s("stage"), task(&id).t("msg")), ("stopped", "stopped at 400k tokens in all".to_string()));
 }
 
