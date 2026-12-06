@@ -74,6 +74,8 @@ pub fn pipeline(id: &str, g: &mut Guard, text: &str, keep_intent: bool, reason: 
     if synced.is_none() && !sync::tree_of(&t).is_empty() && !research {
         let on = branch_of(Path::new(&tree));
         if on != t.s("branch") {
+            // Merged elsewhere already (a /land of its own): done, not failed (landed.rs).
+            if super::landed::merged_outside(g, &t, &tree)? { return Ok(()); }
             let mut f = failure("merge", "Task is on the wrong branch", &format!("Worktree: {tree}\nIt is on: {}\nThe task's own branch: {}\n\nNothing was checked, reviewed or merged.", if on.is_empty() { "no branch" } else { &on }, t.s("branch")), &format!("In {tree}, bring the work onto {0} and switch back to it (git switch {0}), then finish again. Do not alter the human's checkout.", t.s("branch")));
             f.put("phase", "branch"); f.put("agentCanFix", true); f.put("auth", false);
             fail(g, f, FailHow { keep_intent: true, ..Default::default() })?;

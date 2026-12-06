@@ -8,6 +8,9 @@ use serde_json::{json, Value};
 use std::path::Path;
 use sw::json::*;
 
+/// Work merged outside the board, its worktree left detached by a merge of the agent's own (FLS-111).
+mod merged_outside;
+
 fn pr_world() -> World { world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never" }), ..Default::default() }) }
 fn says(id: &str) -> String { sw::shown::row_says::sentence(&row(id)).text() }
 fn pushed(w: &World, branch: &str) -> bool { !git(&w.root, &["ls-remote", "--heads", "origin", branch]).is_empty() }

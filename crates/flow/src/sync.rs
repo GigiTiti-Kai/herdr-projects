@@ -93,6 +93,33 @@ fn remote_main(root: &Path, t: &Obj, tree: &Path) -> Result<(String, String), St
         (Ok(()), Err(e)) => Err(format!("origin/{b} could not be read after the fetch.\n\nWhat git said:\n{}", e.msg)),
     }
 }
+/// Where main stands at the remote (asked now), when the worktree's HEAD and the task's own branch, if it is still
+/// there, are both on it: the work landed outside the board (a merge of its own, which left the worktree detached).
+/// None when the task lands on no remote, main cannot be asked or read, or anything of the task's is not on main.
+/// With main's commit, the branch's tip as it was seen on main ("" when the branch is gone): what its clean-up may delete.
+pub fn landed(t: &Task, tree: &str) -> Option<(String, String)> {
+    let root = folder_of(t.s("id"));
+    let tree = Path::new(tree);
+    if !via_remote(&root, t) { return None; }
+    // Only a fetch that went through, never the ref a failed one left (remote_main takes that for a sync); and main is
+    // where the remote says, now, under its very name (ls-remote also lists refs/heads/x/refs/heads/main): or no answer.
+    let b = main_branch(&root, t);
+    fetch_main(tree, &b).ok()?;
+    let target = git_out(tree, &["rev-parse", "--verify", "-q", &format!("refs/remotes/origin/{b}^{{commit}}")]).ok()?;
+    let own_main = format!("refs/heads/{b}");
+    let at_remote = git_out(tree, &["ls-remote", "origin", &own_main]).ok()?;
+    if !at_remote.lines().any(|l| l.split_once('\t') == Some((target.as_str(), own_main.as_str()))) { return None; }
+    let on = |r: &str| git_out(tree, &["merge-base", "--is-ancestor", r, &target]).is_ok();
+    let head = git_out(tree, &["rev-parse", "--verify", "-q", "HEAD^{commit}"]).ok()?;
+    // Empty when the branch is gone; a git that cannot say is no answer (None), never "gone". for-each-ref also lists
+    // the refs below the name (task/other), so only the very name counts.
+    let own = format!("refs/heads/{}", t.s("branch"));
+    let refs = git_out(tree, &["for-each-ref", "--format=%(refname) %(objectname)", &own]).ok()?;
+    let tip = refs.lines().find_map(|l| l.strip_prefix(&format!("{own} "))).unwrap_or("").to_string();
+    // HEAD read again last: a commit made while main was looked at is not on it.
+    let still = git_out(tree, &["rev-parse", "--verify", "-q", "HEAD^{commit}"]).ok()?;
+    (still == head && on(&head) && (tip.is_empty() || on(&tip))).then_some((target, tip))
+}
 /// What a sync found: current, merged, conflict, skip or error (and clean, for a test merge), with what it looked at.
 #[derive(Clone, Debug, Default)]
 pub struct Synced { pub status: &'static str, pub target: String, pub seen: String, pub base: String, pub onto: Option<String>, pub adopt: bool, pub head: String, pub before: String, pub overlap: Option<Vec<String>>, pub files: String, pub restored: bool, pub out: String, pub want: String, pub detail: String }
