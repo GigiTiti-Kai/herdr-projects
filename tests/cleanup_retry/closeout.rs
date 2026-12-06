@@ -13,10 +13,16 @@ use sw::store::tasks::{update, Change};
 
 /// What it never takes for leave to close.
 mod guards;
+/// Whether its input box is empty, read from real screens of Claude Code and Codex.
+mod input_box;
+/// What Codex does differently: the skill it was asked for, put in as a message of its own.
+mod codex;
 /// What keeps the space after `/exit` went in.
 mod after_exit;
 /// A done task whose note leaves you something: its closeout waits for your archive.
 mod left_for_you;
+/// Closing a done task by your ask: the closeout and the clean-up whatever the settings say, then the archive.
+mod close;
 /// The reviewer's round 15 probes: a directory git cannot read, a link turned into a file of the same text.
 mod round15;
 /// The reviewer's round 16 probes: a tracked file git is told to overlook.
@@ -235,7 +241,7 @@ fn what_is_typed_is_written_down_first_and_a_record_that_cannot_be_written_types
     fixed(Ok(vec![]));
     let t = merged_with(&w, 16, SAFE, |t| pane(&w, t, |p| p["agent"]["status"] = json!("working"))); // nothing sent yet
     let c = task(t.s("id"));
-    let who = || sw::land::closeout::Who { api: sw::herdr::Herdr::new(None), pane: c.at("link").t("pane"), terminal: c.at("link").t("terminal"), session: c.t("session"), transcript: String::new(), agent: c.t("agent"), cwd: c.s("worktree").into(), tip: String::new(), work: String::new(), events: 0, wait_ms: 600000 };
+    let who = || sw::land::closeout::Who { api: sw::herdr::Herdr::new(None), pane: c.at("link").t("pane"), terminal: c.at("link").t("terminal"), session: c.t("session"), transcript: String::new(), agent: c.t("agent"), cwd: c.s("worktree").into(), tip: String::new(), work: String::new(), events: 0, wait_ms: 600000, own_turn: false };
     pane(&w, &t, |p| p["agent"]["status"] = json!("idle"));
     let g = sw::land::closeout::step(&who(), &json!({ "waitFrom": sw::clock::now() }), &|_, _| false);
     assert!(matches!(&g, sw::land::closeout::Gate::Wait(m) if m.contains("could not be written")), "{g:?}");

@@ -91,6 +91,7 @@ pub fn agent(f: &F, verb: &str, arg2: &str, argv: &[String], flag: &dyn Fn(&str)
         }
         "prompt" => {
             if st["panes"][pi]["agent"].s("status") == "blocked" { return fail("agent_blocked", "agent is blocked"); }
+            if st.b("promptFails") { return fail("failed", "herdr exited"); } // herdr erred: whether it went in is not known
             let typed = read_named(&argv.get(3).cloned().unwrap_or_default());
             let box_ = st["panes"][pi]["agent"].at("box").clone();
             let text = if box_.is_string() { format!("{}\n{typed}", text_of(&box_)) } else { typed };

@@ -19,6 +19,8 @@ pub enum Job {
     /// This machine (`repo` empty) or one of its projects pinned (`on`) or unpinned; `to`: its coordinator's level, for its row.
     PinPlace { repo: String, on: bool, to: String },
     Archive { id: String, said: String }, Restore { id: String, said: String },
+    /// A done task closed properly (actions/close.rs), and one that is closing archived at once.
+    Close { id: String, name: String }, ArchiveNow { id: String, said: String },
     /// This machine's project `repo` with its tasks, to the archive and back; `said` follows what it says it did.
     ArchiveProject { repo: String, said: String }, RestoreProject { repo: String, said: String },
     Clear { id: String, name: String },
@@ -65,7 +67,7 @@ impl Job {
     pub fn about(&self) -> String {
         match self {
             Job::Tell { id, .. } | Job::Delegate { id, .. } | Job::Approve { id, .. } | Job::FinishAnyway { id } | Job::Retry { id } | Job::CarryOn { id }
-            | Job::SendFailure { id } | Job::SendError { id } | Job::SendReview { id } | Job::Stop { id, .. } | Job::Pin { id, .. } | Job::Archive { id, .. }
+            | Job::SendFailure { id } | Job::SendError { id } | Job::SendReview { id } | Job::Stop { id, .. } | Job::Pin { id, .. } | Job::Archive { id, .. } | Job::Close { id, .. } | Job::ArchiveNow { id, .. }
             | Job::Restore { id, .. } | Job::Clear { id, .. } | Job::Pick { id, .. } | Job::Describe { id, .. } | Job::OpenAgent { id, .. } => id.clone(),
             Job::AutoTurn { id, .. } | Job::AutoFire { id } | Job::AutoRemove { id, .. } => format!("auto:{id}"),
             Job::Far { host, action, req, .. } if action.starts_with("auto-") => format!("{host}:auto:{}", req.s("id")),
@@ -178,6 +180,14 @@ fn run_one(job: Job) -> Done {
             Job::Pin { id, name, key } => { let t = filing::pin(&id)?; Done::say(if t.b("pinned") { format!("Pinned {name}. {key} unpins it.") } else { format!("Unpinned {name}.") }, Ink::Muted) }
             Job::PinPlace { repo, on, .. } => Done::say(crate::actions::pins::pin_here((!repo.is_empty()).then_some(repo.as_str()), on)?.1, Ink::Muted),
             Job::Archive { id, said } => { archive::archive(&id)?; Done::say(said, Ink::Green).and(Then::Archived(id)) }
+            Job::ArchiveNow { id, said } => { archive::archive_now(&id)?; Done::say(said, Ink::Green).and(Then::Left(id)) }
+            // Closed: no undo (its worktree may be gone); closing: its line says what it waits for.
+            Job::Close { id, name } => {
+                let (t, _) = crate::actions::close::close(&id)?;
+                if t.b("archivedAt") { Done::say(format!("Closed {name} and archived it. {}", t.s("msg")), Ink::Green).and(Then::Left(id)) }
+                else if crate::land::closeout::was_held(&t) { Done::say(format!("{name} was not closed: {}", t.arr("kept").first().map(text).unwrap_or_default()), Ink::Yellow) }
+                else { Done::say(format!("Closing {name}: its agent saves its record and exits, then its worktree (once merged, with nothing unsaved) and its space go, and it is archived. {} again archives it at once.", crate::board::keys::key_name("archive")), Ink::Muted) }
+            }
             Job::ArchiveProject { repo, said } => { let (r, _) = crate::actions::archive_project::archive_project(&repo)?; Done::say(format!("{r}{said}"), if r.contains("Still on the board") { Ink::Yellow } else { Ink::Green }) }
             Job::RestoreProject { repo, said } => { let (r, _) = crate::actions::archive_project::restore_project(&repo)?; Done::say(format!("{r}{said}"), Ink::Green) }
             Job::Restore { id, said } => { archive::restore(&id)?; Done::say(said, Ink::Green).and(Then::Left(id)) }
