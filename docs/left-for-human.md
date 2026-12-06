@@ -57,7 +57,8 @@ Where the board reads it: its closing note, `closing.md` in the task's folder, d
   brackets after it: `none（記録は decisions/x.md に残した）`, `None (recorded in the PR).` `None, but …` is an item, and so
   is a bracket with a but or an ask anywhere in it (`なし（記録済み。ただし本番は要承認）`, `none (restart the board)`,
   `none (unless prod needs a restart)`), a second bracket, or words after the bracket. A bare `要` or `need` asks nothing
-  (`なし（対応不要）`, `none (no need to act)`).
+  (`なし（対応不要）`, `none (no need to act)`). Only those words are read: an ask in other words inside the bracket
+  (`なし（本番は承認が必要）`, `none (prod needs approval)`) leaves nothing, so write a decision as an item of its own.
 - A note with no such heading leaves nothing: tasks from before the rule are done as they were.
 - Anything else under the heading is an item. When in doubt the board shows it rather than bury it.
 - The section is read once, when the task reaches done. A task that leaves done (talked to again, sent back) drops what
