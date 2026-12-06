@@ -98,8 +98,9 @@ impl Herdr {
         Some(i.arr("foreground_processes").iter().map(|p| p.i("pid")).filter(|p| *p > 1 && *p != shell).collect())
     }
     /// The pane's foreground but its shell: (whether the leader of its group is the program `program`, their pids). The
-    /// leader is it when its name or the program it runs is `program` (`claude`, `/usr/bin/claude`, or `node …/codex`
-    /// under a script runner); a word elsewhere on its command line is not. None when herdr does not say.
+    /// leader is it when its name or the program it runs is `program` (`claude`, `/usr/bin/claude`), or a shell or script
+    /// runner runs a file of that name (`node …/codex`, `bash …/codex`: a wrapper that does not `exec`); a word elsewhere
+    /// on its command line is not. None when herdr does not say.
     pub fn front_of(&self, id: &str, program: &str) -> Option<(bool, Vec<i64>)> {
         let i = self.process_info(id)?;
         let (shell, lead) = (i.i("shell_pid"), i.i("foreground_process_group_id"));
@@ -108,7 +109,8 @@ impl Herdr {
         let runs = |p: &Value| {
             let argv = p.arr("argv");
             let first = argv.first().map(base).unwrap_or_default();
-            p.s("name") == program || first == program || (["node", "bun", "deno"].contains(&first.as_str()) && argv.get(1).map(base).as_deref() == Some(program))
+            let runner = crate::agents::codex_hooks::command::SHELLS.iter().chain(&crate::agents::codex_hooks::command::SCRIPTS).any(|r| *r == first);
+            p.s("name") == program || first == program || (runner && argv.get(1).map(base).as_deref() == Some(program))
         };
         let it = front.iter().any(|p| p.i("pid") == lead && runs(p));
         Some((it, front.iter().map(|p| p.i("pid")).collect()))

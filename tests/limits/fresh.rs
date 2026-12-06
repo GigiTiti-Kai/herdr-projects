@@ -262,11 +262,13 @@ fn past_limit_total_only_the_agent_herdr_shows_is_ended_and_it_is_marked_stopped
     tick(&w, 3);
     assert_eq!((settle(&id).s("stage"), w.state().arr("killed").to_vec()), ("working", vec![]));
     set("frontArgv", Value::Null);
-    // the agent in front again, and it does not end: nothing is marked, and the next pass tries again
-    set("agent", json!({ "kind": "claude", "name": agent.t("name"), "status": "working", "pid": 77 })); set("frontName", json!("claude"));
+    // the agent in front again, through a wrapper script that does not exec it, and it does not end: it is ended, but
+    // nothing is marked, and the next pass tries again
+    set("agent", json!({ "kind": "claude", "name": agent.t("name"), "status": "working", "pid": 77 }));
+    set("frontName", json!("bash")); set("frontArgv", json!(["bash", "/home/u/.local/bin/claude", "--resume"]));
     tick(&w, 4);
-    assert_eq!(settle(&id).s("stage"), "working");
-    set("frontPid", Value::Null); set("frontName", Value::Null); set("agent", agent);
+    assert_eq!((settle(&id).s("stage"), w.state().arr("killed").is_empty()), ("working", false));
+    set("frontPid", Value::Null); set("frontName", Value::Null); set("frontArgv", Value::Null); set("agent", agent);
     tick(&w, 5);
     assert_eq!((settle(&id).s("stage"), task(&id).t("msg")), ("stopped", "stopped at 400k tokens in all".to_string()));
 }
