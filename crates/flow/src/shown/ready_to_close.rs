@@ -1,6 +1,6 @@
 //! The ready to close section: a done task that leaves you nothing whose own pane is still open, its agent at rest in
-//! it. Nothing of it is left to do: archive the task (or exit its agent) whenever you like (docs/ready-to-close.md). It stands under its own heading in the list and says so in herdr's sidebar; its group stays
-//! `done` everywhere else.
+//! it. Nothing of it is left to do: archive the task (or exit its agent) whenever you like (docs/ready-to-close.md).
+//! It stands under its own heading in the list and says so in herdr's sidebar; its group stays `done` everywhere else.
 use crate::json::*;
 
 /// The heading it stands under, and the word herdr's sidebar says it with.

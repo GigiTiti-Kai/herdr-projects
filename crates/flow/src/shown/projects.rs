@@ -12,7 +12,7 @@ pub struct Band { pub name: String, pub n: usize, pub at: &'static str, pub at_n
 
 /// A section in the band's words, as a chip names where a task stands (board/view/kind.rs).
 pub fn word(section: &str) -> &'static str {
-    match section { "needs you" => "要対応", "ready to approve" => "承認待ち", "working" => "作業中", super::ongoing::ONGOING => "運用中", "done" => "完了", _ => "未着手" }
+    match section { "needs you" => "要対応", "ready to approve" => "承認待ち", "working" => "作業中", super::ongoing::ONGOING => "運用中", super::ready_to_close::READY_TO_CLOSE => "終了可", "done" => "完了", _ => "未着手" }
 }
 /// What a project of the band says after its count: where its most urgent tasks stand, with how many where not all do
 /// (`要対応1`).
