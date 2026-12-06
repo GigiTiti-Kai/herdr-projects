@@ -20,10 +20,10 @@ fn the_section_is_read_in_the_shapes_agents_write_it() {
         assert_eq!(items(none), Some(vec![]), "{none}");
     }
     // A none with a note in brackets on why is none; a bracket that opens with a but, or words after the bracket, are items.
-    for none in ["## Waiting for the human\nnone（受容リスクの記録は decisions/x.md に残した）\n", "## Waiting for the human\n- None (recorded in the PR).\n", "## Waiting for the human\nなし（記録済み）。\n"] {
+    for none in ["## Waiting for the human\nnone（受容リスクの記録は decisions/x.md に残した）\n", "## Waiting for the human\n- None (recorded in the PR).\n", "## Waiting for the human\nなし（記録済み）。\n", "## Waiting for the human\nnone (button colours were checked)\n"] {
         assert_eq!(items(none), Some(vec![]), "{none}");
     }
-    for item in ["## Waiting for the human\nnone (but restart the board)\n", "## Waiting for the human\n- None (x), but turn on X\n", "## Waiting for the human\n- なし（但し本番は要承認）\n"] {
+    for item in ["## Waiting for the human\nnone (but restart the board)\n", "## Waiting for the human\n- None (x), but turn on X\n", "## Waiting for the human\n- なし（但し本番は要承認）\n", "## Waiting for the human\n- None (x), but turn on X (see PR)\n", "## Waiting for the human\nnone（記録済み）。本番の反映は要承認（手順は PR）\n", "## Waiting for the human\n- none (x)\n  Restart the board (y)\n"] {
         assert_eq!(items(item).map(|v| v.len()), Some(1), "{item}");
     }
     assert_eq!(items("## Waiting for the human\n- Install the merged main\n\n- Turn on X\n\n## Notes\nThanks for reading.\n"), two, "a blank line inside the list ends nothing");

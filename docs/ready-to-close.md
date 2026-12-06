@@ -41,7 +41,7 @@ only a short while. A row stays longer where the clean-up waits: `workspace.clea
 
 ## Where it shows
 
-- **The list**: its own heading, after `working` and `運用中` and before `to do`, in peach. Its rows are never folded
+- **The list**: its own heading, after `working` and `運用中` and before `to do`, in the teal of done. Its rows are never folded
   away the way done rows are (`↓ 12 done`).
 - **Herdr's sidebar**: row 2 of its entry says `ready to close` ([Herdr's sidebar](sidebar.md)).
 - **The task panel**: its state says `ready to close`.

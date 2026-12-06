@@ -11,8 +11,8 @@ use crate::store::retries::waiting_of;
 pub const GROUPS: [&str; 5] = ["needs you", "ready to approve", "working", "to do", "done"];
 /// herdr's own colour for each group (its status colour), with the board's own: finished work that waits for a yes is
 /// green, a task nobody has started is the dim grey of "to do", 運用中 (shown/ongoing.rs) the brighter grey, and ready
-/// to close (shown/ready_to_close.rs) peach, told apart from the teal of done.
-pub fn group_ink(g: &str) -> Ink { match g { "needs you" => Ink::Red, "ready to approve" => Ink::Green, "working" => Ink::Yellow, "done" => Ink::Teal, super::ongoing::ONGOING => Ink::Soft, super::ready_to_close::READY_TO_CLOSE => Ink::Peach, _ => Ink::Todo } }
+/// to close (shown/ready_to_close.rs) the teal of done, which it is: its heading and its word tell it apart.
+pub fn group_ink(g: &str) -> Ink { match g { "needs you" => Ink::Red, "ready to approve" => Ink::Green, "working" => Ink::Yellow, "done" => Ink::Teal, super::ongoing::ONGOING => Ink::Soft, super::ready_to_close::READY_TO_CLOSE => Ink::Teal, _ => Ink::Todo } }
 pub fn is_agent(r: &Obj) -> bool { r.b("agent") && !["todo", "progress"].contains(&r.s("stage")) }
 /// Its agent is at rest and the board missed the end of its turn: the row says "Finishing" and stays so. The finish key
 /// takes it on with what the agent said last (actions/finish_stuck.rs).

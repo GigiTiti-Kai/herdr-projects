@@ -57,14 +57,19 @@ fn is_none(item: &str) -> bool {
     // Punctuation at the end goes, a closing bracket only once the bracket is looked at.
     let end = |s: &str, bracket: bool| s.trim_end_matches(|c: char| (c.is_whitespace() || c.is_ascii_punctuation() || "。．、！".contains(c)) && (bracket || c != ')')).to_string();
     let l = end(&item.trim().to_lowercase(), false);
-    let l = match l.split_once(['(', '（']) {
-        Some((head, why)) if l.ends_with([')', '）']) && !BUT.iter().any(|b| why.trim_start().starts_with(b)) => end(head, true),
-        _ => end(&l, true),
-    };
+    // One bracket, closed at the very end: words after it, or a second bracket, are more than a why.
+    let why = l.find(['(', '（']).map(|i| (&l[..i], &l[i..])).and_then(|(head, rest)| {
+        let inner = &rest[rest.chars().next()?.len_utf8()..];
+        let close = inner.find([')', '）'])?;
+        (close + inner[close..].chars().next()?.len_utf8() == inner.len()).then_some((head, inner[..close].trim_start()))
+    });
+    let l = match why { Some((head, why)) if !BUT.iter().any(|b| opens(why, b)) => end(head, true), _ => end(&l, true) };
     ["none", "n/a", "nothing", "なし", "無し", "特になし", "特に無し"].contains(&l.as_str())
 }
 /// What opens a bracket that adds a decision rather than explains a none.
 const BUT: [&str; 6] = ["ただし", "但し", "but", "however", "except", "が、"];
+/// `why` opens with the word `b`: an English one as a whole word (`button` is no `but`).
+fn opens(why: &str, b: &str) -> bool { why.starts_with(b) && (!b.is_ascii() || !why[b.len()..].starts_with(|c: char| c.is_ascii_alphanumeric())) }
 /// A line that ends in a colon on its own (`The following need your OK:`): it leads in to what follows, never an item.
 fn lead_in(line: &str) -> bool { line.trim().ends_with([':', '：']) }
 /// The items under the last "Waiting for the human" heading of a note; None when the note has no such heading. The

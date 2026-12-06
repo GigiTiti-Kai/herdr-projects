@@ -35,7 +35,7 @@ fn a_done_task_whose_pane_is_still_open_is_ready_to_close_until_its_pane_closes(
     assert!(at(&format!("▾ {READY_TO_CLOSE}")) < at("] Ship it") && at("] Ship it") < at("▾ to do"), "{text}");
     let page = web(&w, "board", json!({}));
     let g = page.at("list").arr("groups").iter().find(|g| g.s("name") == READY_TO_CLOSE).cloned().unwrap_or_else(|| panic!("{page}"));
-    assert_eq!((g.s("color"), g.arr("rows").len()), ("peach", 1));
+    assert_eq!((g.s("color"), g.arr("rows").len()), ("teal", 1));
     // A turn under way in its pane: not to be closed now, so done as ever; at rest again, ready to close again.
     let pane = task(&id).at("link").t("pane");
     set_status(&w, &pane, "working");
@@ -55,7 +55,7 @@ fn only_a_done_task_with_nothing_left_and_a_pane_open_at_rest_is_ready_to_close(
     assert_eq!(at(json!({ "stage": "done", "state": "done", "live": open })), READY_TO_CLOSE);
     assert_eq!(at(json!({ "stage": "done", "state": "done", "live": { "status": "done", "pane": {} } })), READY_TO_CLOSE);
     assert_eq!(at(json!({ "stage": "done", "state": "done", "live": { "status": null, "pane": {} } })), READY_TO_CLOSE, "its agent exited, its shell still there");
-    for live in [json!({ "status": "working", "pane": {} }), json!({ "status": "blocked", "pane": {} }), json!({ "status": "unknown", "pane": {} }), json!({ "gone": true }), json!({ "down": true }), json!({ "away": "other" }), json!(null)] {
+    for live in [json!({ "status": "working", "pane": {} }), json!({ "status": "blocked", "pane": {} }), json!({ "status": "unknown", "pane": {} }), json!({ "gone": true }), json!({ "down": true }), json!({ "away": "other" }), json!({ "pane": {} }), json!(null)] {
         assert_eq!(at(json!({ "stage": "done", "state": "done", "live": live })), "done", "{live}");
     }
     assert_eq!(at(json!({ "stage": "done", "state": "blocked", "leftForHuman": ["Restart the board"], "live": open })), "needs you", "it leaves you something");
