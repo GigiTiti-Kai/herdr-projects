@@ -11,7 +11,9 @@ pub const READY_TO_CLOSE: &str = crate::status_words::words::CLOSE;
 /// (flow/live.rs: `live_of`). A turn under way, a status herdr cannot place or does not give, its agent gone from the
 /// pane (its shell may run a command of yours), a pane gone or another's, a session down or away, or no reading of
 /// its agent at all (a pane alone, as what was saved is told to the sidebar at once): done, as ever.
+/// One you asked to close (actions/close.rs) stays here, whatever its agent does, until it is archived: its line says
+/// what it waits for.
 pub fn ready_to_close(r: &Obj) -> bool {
     let live = r.at("live");
-    !r.b("archivedAt") && r.s("stage") == "done" && r.s("state") == "done" && live.b("pane") && live.b("agent") && ["idle", "done"].contains(&live.s("status"))
+    !r.b("archivedAt") && r.s("stage") == "done" && r.s("state") == "done" && (crate::actions::close::closing(r) || (live.b("pane") && live.b("agent") && ["idle", "done"].contains(&live.s("status"))))
 }

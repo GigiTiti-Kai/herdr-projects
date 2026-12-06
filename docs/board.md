@@ -110,7 +110,9 @@ Tasks stand in five groups, in the order they need you:
   shown, each machine has a heading of its own: [list headings](list-headings.md).
 - **The archive** (`Alt+A`) is a list of its own, newest first, outside this order. `Ctrl+A` archives the selected
   task, and restores it there. Archiving closes the task's own space (its agent ends) and frees its temporary files;
-  its worktree, branch and history stay. Restoring starts nothing.
+  its worktree, branch and history stay. Restoring starts nothing. On a done task whose own pane is open, `Ctrl+A`
+  closes it properly first (its agent saves its record and exits, its merged worktree goes) and then archives it:
+  [closing a task](closing.md).
   - **A whole project:** [archiving a project](#archiving-a-project), below.
   - **A repo's done tasks in one go**, from the shell: when a round of work is over, its done tasks are clutter.
     `herdr-projects archive --done --repo mstars` (`Archived 50 done tasks of mstars. Left out: 1 done but pinned, 2

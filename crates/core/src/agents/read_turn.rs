@@ -177,7 +177,8 @@ pub fn read_codex(file: &Path, bytes: u64) -> Option<Turn> {
         let (ty, pty) = (e.s("type"), p.s("type"));
         if ty == "turn_context" { if p.b("model") { model = p.t("model"); } }
         else if ty == "response_item" && pty == "message" && p.s("role") == "assistant" { said = p.arr("content").iter().map(|c| c.t("text")).collect(); last = Some((if p.s("phase") == "final_answer" { K::Final } else { K::Partial }, e, String::new(), String::new(), String::new())); }
-        else if ty == "response_item" && pty == "message" && p.s("role") == "user" { last = Some((K::User, e, String::new(), String::new(), String::new())); began = when(e.at("timestamp")); asked = p.arr("content").iter().map(|c| c.t("text")).collect(); }
+        // A skill asked for (`$name`) is put in after the words typed as a message of its own: the turn is still theirs.
+        else if ty == "response_item" && pty == "message" && p.s("role") == "user" && !p.arr("content").first().is_some_and(|c| c.s("text").starts_with("<skill>\n")) { last = Some((K::User, e, String::new(), String::new(), String::new())); began = when(e.at("timestamp")); asked = p.arr("content").iter().map(|c| c.t("text")).collect(); }
         else if ty == "response_item" && pty.contains("call") { last = Some((K::Tool, e, String::new(), String::new(), String::new())); }
         else if ty == "event_msg" && pty == "token_count" && p.at("info").is_object() {
             let i = p.at("info");

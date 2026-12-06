@@ -226,6 +226,8 @@ impl Herdr {
     pub fn pane_keys(&self, id: &str, keys: &[&str]) -> HRes<Value> { let mut a = args(&["pane", "send-keys", id]); a.extend(args(keys)); self.call(a) }
     pub fn agent_keys(&self, target: &str, keys: &[&str]) -> HRes<Value> { let mut a = args(&["agent", "send-keys", target]); a.extend(args(keys)); self.call(a) }
     pub fn agent_focus(&self, target: &str) -> HRes<Value> { self.call(args(&["agent", "focus", target])) }
+    /// The agent's terminal as it shows now, with its colours: what tells a faint placeholder from words typed.
+    pub fn agent_screen(&self, target: &str) -> HRes<String> { run_raw(self.socket.as_deref(), &args(&["agent", "read", target, "--source", "visible", "--format", "ansi"]), 60000, "") }
     pub fn agent_read(&self, target: &str, source: &str, lines: Option<i64>) -> HRes<String> {
         let mut a = args(&["agent", "read", target, "--source", source]);
         if let Some(n) = lines { a.extend(args(&["--lines", &n.to_string()])); }

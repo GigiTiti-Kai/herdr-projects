@@ -56,7 +56,9 @@ fn pass(socket: &str, force: Force) {
         crate::land::park::park_pass(&tasks, socket); // parks under way, looked at again (land/park.rs)
         let quiet: i64 = std::env::var("HERDR_PROJECTS_QUIET_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(600000);
         for t in &tasks {
-            if t.s("stage") != "done" || setting("workspace.cleanup", Some(t)) != json!(true) || !t.b("tidy") || t.b("archivedAt") || crate::land::cleanup::held_for_you(t) || !same_socket(t.at("link").s("socket"), socket) || runner_alive(t) || now() - t.at("tidy").i("quietFrom") < quiet { continue; }
+            // One you asked to close (actions/close.rs) does not wait for that quiet, nor for `workspace.cleanup`.
+            let asked = crate::actions::close::closing(t);
+            if t.s("stage") != "done" || (setting("workspace.cleanup", Some(t)) != json!(true) && !asked) || !t.b("tidy") || t.b("archivedAt") || crate::land::cleanup::held_for_you(t) || !same_socket(t.at("link").s("socket"), socket) || runner_alive(t) || (now() - t.at("tidy").i("quietFrom") < quiet && !asked) { continue; }
             // Read again: the list is from the pass's start, and a clean-up started since may still run (it can take
             // longer than the half minute between tries).
             if get(t.s("id")).is_none_or(|c| runner_alive(&c)) { continue; }

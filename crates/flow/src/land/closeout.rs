@@ -14,7 +14,6 @@
 use crate::agents::installed::read_turn_of;
 use crate::clock::now;
 use crate::flow::task::h;
-use crate::herdr::api::read_screen;
 use crate::herdr::Herdr;
 use crate::json::*;
 use crate::memory_queue::{accepted, jobs_of};
@@ -23,6 +22,8 @@ use crate::store::settings::lookup::setting;
 use crate::store::settings::values::ms;
 use crate::store::tasks::{update_wait, Change, Task};
 use std::path::{Path, PathBuf};
+/// Whether its input box is empty, read with its colours (input_box.rs).
+pub use super::input_box::draft;
 
 /// Go: clean up (or stop). Wait: look again on the next pass. Held: keep it as it is, say why, and stop trying.
 #[derive(Debug, PartialEq)]
@@ -39,19 +40,20 @@ pub fn on(t: Option<&Task>) -> bool { setting("workspace.closeout", t) == json!(
 pub fn held(why: impl std::fmt::Display) -> Gate { Gate::Held(format!("{HELD}: {why}. Nothing more was typed")) }
 /// How a held closeout's line starts, kept with the task (`kept`) once it was held.
 pub const HELD: &str = "closeout 未確認";
-pub fn was_held(t: &Task) -> bool { t.arr("kept").iter().any(|k| k.as_str().is_some_and(|k| k.starts_with(HELD))) }
+pub fn was_held(t: &Obj) -> bool { t.arr("kept").iter().any(|k| k.as_str().is_some_and(|k| k.starts_with(HELD))) }
 
 /// The agent a closeout is for, as its owner knows it. `tip`: its branch; `work`: its worktree's own HEAD and what is
 /// changed in it. `terminal`: the terminal its agent was started in ("" when not
 /// known: then the one herdr shows at the send is the one every later look must see). `events`: the turn ends its hook
-/// filed (0 without one).
-pub struct Who { pub api: Herdr, pub pane: String, pub terminal: String, pub session: String, pub transcript: String, pub agent: String, pub cwd: PathBuf, pub tip: String, pub work: String, pub events: i64, pub wait_ms: i64 }
+/// filed (0 without one). `own_turn`: a save it made in its own last turn before the send counts too (a close you asked
+/// for: an agent that closed itself out already saves nothing new).
+pub struct Who { pub api: Herdr, pub pane: String, pub terminal: String, pub session: String, pub transcript: String, pub agent: String, pub cwd: PathBuf, pub tip: String, pub work: String, pub events: i64, pub wait_ms: i64, pub own_turn: bool }
 /// One look. `rec`: the record so far; `save(patch, whole)`: merge into it, or (`whole`) start it again from the patch,
 /// false when it could not be written. What is typed is written down as on its way first (`sending`, `exiting`): a
 /// record left so (it went in, or not; the record after could not be written) is never sent again.
 pub fn step(w: &Who, rec: &Value, save: &dyn Fn(Value, bool) -> bool) -> Gate {
     let phase = rec.s("phase");
-    if phase == "sending" || phase == "exiting" { return held(format!("whether {} went in is not known (its record could not be written after it)", if phase == "sending" { "the closeout" } else { "/exit" })); }
+    if phase == "sending" || phase == "exiting" { return held(format!("whether {} went in is not known (herdr erred while it typed, or its record could not be written after it)", if phase == "sending" { "the closeout" } else { "/exit" })); }
     if phase.is_empty() && !rec.has("waitFrom") { save(json!({ "waitFrom": now() }), false); }
     let since = if phase == "closing" { rec.i("exitAt") } else if !phase.is_empty() { rec.i("sentAt") } else if rec.has("waitFrom") { rec.i("waitFrom") } else { now() };
     let late = now() - since > w.wait_ms.max(1);
@@ -83,7 +85,7 @@ pub fn step(w: &Who, rec: &Value, save: &dyn Fn(Value, bool) -> bool) -> Gate {
     if phase == "closing" { if let Some(g) = still_saved(w, rec, &wait) { return g; } return wait(&format!("its agent was told to exit and is still there ({status})")); }
     let busy = || if status == "working" { Some(wait("its agent's turn is under way")) } else if status != "idle" && status != "done" { Some(held(format!("its agent is {} (a dialog, or herdr cannot place it)", if status.is_empty() { "unknown" } else { status }))) } else { None };
     // Words of yours waiting unsent in its input box would go in with whatever is typed: nothing is typed then.
-    let draft = || match draft(&read_screen(api, pane, Some(status), 40)) { Some(d) if d.is_empty() => None, Some(d) => Some(held(format!("words wait unsent in its input box ({})", crate::store::tasks::one_line(&d, 60)))), None => Some(held("its input box cannot be read, so it cannot be told empty")) };
+    let draft = || match draft(&api.agent_screen(pane).unwrap_or_default()) { Some(d) if d.is_empty() => None, Some(d) => Some(held(format!("words wait unsent in its input box ({})", crate::store::tasks::one_line(&d, 60)))), None => Some(held("its input box cannot be read, so it cannot be told empty")) };
     if phase.is_empty() {
         // Nothing sent yet: typed only into an agent plainly at rest, whose saved conversation can be read.
         if let Some(g) = busy() { return g; }
@@ -92,10 +94,13 @@ pub fn step(w: &Who, rec: &Value, save: &dyn Fn(Value, bool) -> bool) -> Gate {
         if let Some(g) = draft() { return g; }
         let text = prompt(&w.agent);
         let sent = now(); // taken before it goes in
-        if !save(json!({ "phase": "sending", "sentAt": sent, "events": w.events, "session": w.session, "terminal": live_term, "tip": w.tip, "work": w.work, "cwd": w.cwd.display().to_string() }), true) { return wait("its record could not be written, so nothing was typed"); }
+        // From when a save counts: the send, or the start of its last turn, when that turn is over and it may count.
+        let from = if w.own_turn { last_turn(w).filter(|t| t.finished && t.began > 0).map(|t| t.began.min(sent)).unwrap_or(sent) } else { sent };
+        if !save(json!({ "phase": "sending", "sentAt": sent, "saveFrom": from, "events": w.events, "session": w.session, "terminal": live_term, "tip": w.tip, "work": w.work, "cwd": w.cwd.display().to_string() }), true) { return wait("its record could not be written, so nothing was typed"); }
         return match type_in(w, &live_term, pane, &text, save) {
             Ok(_) => { save(json!({ "phase": "checkpointing" }), false); Gate::Wait("Closeout sent: waiting for Agent Memory to accept it".into()) }
-            Err(e) => { save(json!({ "phase": "", "failed": e.clone() }), false); held(format!("nothing was typed: {e}")) }
+            Err((e, false)) => { save(json!({ "phase": "", "failed": e.clone() }), false); held(format!("nothing was typed: {e}")) }
+            Err((e, true)) => held(format!("whether the closeout went in is not known (herdr: {e})")), // its record stays `sending`
         };
     }
     // New input since it was sent: what any save proves is out of date, and nothing more is typed.
@@ -117,7 +122,11 @@ pub fn step(w: &Who, rec: &Value, save: &dyn Fn(Value, bool) -> bool) -> Gate {
     if let Some(g) = draft() { return g; }
     let pids = match api.front_pids(pane) { Some(p) if !p.is_empty() => p, _ => return wait("herdr does not say which process is its agent") };
     if !save(json!({ "phase": "exiting", "exitAt": now(), "job": job, "pids": pids }), false) { return wait("its record could not be written, so /exit was not typed"); }
-    if let Err(e) = type_in(w, &rec.t("terminal"), pane, EXIT, save) { save(json!({ "phase": "saved" }), false); return held(format!("/exit was not typed: {e}")); }
+    match type_in(w, &rec.t("terminal"), pane, EXIT, save) {
+        Err((e, false)) => { save(json!({ "phase": "saved" }), false); return held(format!("/exit was not typed: {e}")); }
+        Err((e, true)) => return held(format!("whether /exit went in is not known (herdr: {e})")), // its record stays `exiting`
+        Ok(_) => {}
+    }
     save(json!({ "phase": "closing" }), false);
     Gate::Wait("Closeout saved: its agent was told to exit".into())
 }
@@ -126,7 +135,7 @@ fn last_turn(w: &Who) -> Option<crate::agents::read_turn::Turn> { read_turn_of(&
 /// wait, and holds it like none).
 fn accepted_job(w: &Who, rec: &Value) -> Result<String, String> {
     let jobs = jobs_of(&w.session)?;
-    let j = accepted(&jobs, &w.cwd.display().to_string(), rec.i("sentAt")).ok_or_else(|| "Agent Memory has no accepted job for its session".to_string())?;
+    let j = accepted(&jobs, &w.cwd.display().to_string(), if rec.has("saveFrom") { rec.i("saveFrom") } else { rec.i("sentAt") }).ok_or_else(|| "Agent Memory has no accepted job for its session".to_string())?;
     if j.accepted - rec.i("sentAt") > w.wait_ms.max(1) { return Err(format!("{LATE_JOB} (its job came after the wait was over)")); }
     Ok(j.id)
 }
@@ -160,15 +169,17 @@ fn is_exit(asked: &str) -> bool {
     asked.trim() == EXIT || (asked.trim_start().starts_with("<command-name>/exit</command-name>") && rest.trim().is_empty())
 }
 /// The last look right before anything is typed: its screen first, then herdr's answer the text goes in on: the same
-/// session and terminal, at rest, nothing waiting unsent in its input box. Err: why nothing was typed.
-fn type_in(w: &Who, term: &str, pane: &str, text: &str, save: &dyn Fn(Value, bool) -> bool) -> Result<(), String> {
-    let screen = read_screen(&w.api, pane, Some("idle"), 40);
-    let a = match w.api.agent_get(pane) { Ok(Some(a)) => a, Ok(None) => return Err("its agent left its pane".into()), Err(e) => return Err(format!("herdr did not answer ({})", e.code)) };
-    if a.at("agent_session").t("value") != w.session || a.t("terminal_id") != term || term.is_empty() { return Err("another session or terminal came into its pane right before".into()); }
-    if !["idle", "done"].contains(&a.s("agent_status")) { return Err(format!("its agent is {} right before", a.s("agent_status"))); }
-    match draft(&screen) { Some(d) if d.is_empty() => {} Some(_) => return Err("words wait unsent in its input box".into()), None => return Err("its input box cannot be read".into()) }
-    if !save(json!({}), false) { return Err("its record is no longer this look's (another look took it over)".into()); } // last, right before it goes in
-    match w.api.agent_prompt(pane, text) { Ok(_) => Ok(()), Err(e) if ["agent_prompt_stalled", "timeout"].contains(&e.code.as_str()) => Ok(()), Err(e) => Err(e.message) } // these do not prove nothing went in: never typed twice
+/// session and terminal, at rest, nothing waiting unsent in its input box. Err: why, and whether it was handed to herdr
+/// (then whether it went in is not known: an error from herdr does not prove nothing went in).
+fn type_in(w: &Who, term: &str, pane: &str, text: &str, save: &dyn Fn(Value, bool) -> bool) -> Result<(), (String, bool)> {
+    let no = |why: String| Err((why, false));
+    let screen = w.api.agent_screen(pane).unwrap_or_default();
+    let a = match w.api.agent_get(pane) { Ok(Some(a)) => a, Ok(None) => return no("its agent left its pane".into()), Err(e) => return no(format!("herdr did not answer ({})", e.code)) };
+    if a.at("agent_session").t("value") != w.session || a.t("terminal_id") != term || term.is_empty() { return no("another session or terminal came into its pane right before".into()); }
+    if !["idle", "done"].contains(&a.s("agent_status")) { return no(format!("its agent is {} right before", a.s("agent_status"))); }
+    match draft(&screen) { Some(d) if d.is_empty() => {} Some(_) => return no("words wait unsent in its input box".into()), None => return no("its input box cannot be read".into()) }
+    if !save(json!({}), false) { return no("its record is no longer this look's (another look took it over)".into()); } // last, right before it goes in
+    match w.api.agent_prompt(pane, text) { Ok(_) => Ok(()), Err(e) if ["agent_prompt_stalled", "timeout"].contains(&e.code.as_str()) => Ok(()), Err(e) => Err((e.message, true)) } // these do not prove nothing went in: never typed twice
 }
 /// Its reply says it may exit: its own last line is `safe to Exit`, as is, at the line's start (not indented, quoted or
 /// in a list: an example is no decision), said once, and nothing in it takes that back (`unsafe`, `not safe`, an Exit
@@ -178,26 +189,6 @@ pub fn safe(said: &str) -> bool {
     let last = said.lines().rev().map(str::trim_end).find(|l| !l.trim().is_empty()).unwrap_or("");
     let last = last.strip_prefix('`').and_then(|l| l.strip_suffix('`')).unwrap_or(last).trim_end_matches(['.', '。']);
     last == SAFE && said.matches(SAFE).count() == 1 && !["unsafe to exit", "not safe to exit", "never safe to exit", "exit blocked", "exit is blocked", "撤回", "do not exit", "don't exit"].iter().any(|n| low.contains(n))
-}
-/// Whether an agent's input box is empty, read from its screen, told only from the one shape an empty one has: the
-/// screen's last box, a frame with its corners (`╭`/`┌` above, `╰`/`└` below) holding a single line that is one bare
-/// prompt mark (`❯`, `>`, `›`) and nothing else. Some(""): empty. Some(words): anything else, which is never taken for
-/// empty: words of yours, a placeholder (it may be words of yours that look like one), a rule, a box of another shape.
-/// None: no input box seen.
-/// shortcut: a program whose empty box has another shape (Codex's unframed one, a box drawn with rules only) holds the
-/// closeout: it waits for you; a reading of that program's own input state would be needed to do more.
-pub fn draft(screen: &str) -> Option<String> {
-    let lines: Vec<&str> = screen.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    // One frame bar off each side, never more: a bar typed in the box is a word of yours.
-    let inner = |l: &str| { let l = l.strip_prefix('│').unwrap_or(l); l.strip_suffix('│').unwrap_or(l).trim().to_string() };
-    let mark = |l: &str| ["❯", ">", "›"].iter().any(|m| inner(l).starts_with(m));
-    let at = lines.iter().rposition(|l| mark(l))?;
-    let bare = ["❯", ">", "›"].contains(&inner(lines[at]).as_str());
-    let framed = at > 0 && lines[at - 1].starts_with(['╭', '┌']) && lines.get(at + 1).is_some_and(|l| l.starts_with(['╰', '└']));
-    let last = !lines[at + 1..].iter().skip(1).any(|l| l.starts_with(['╭', '┌', '│']));
-    if bare && framed && last { return Some(String::new()); }
-    let words: Vec<String> = lines[at..].iter().take_while(|l| !l.starts_with(['╰', '└'])).map(|l| inner(l)).filter(|x| !x.is_empty()).collect();
-    Some(if words.is_empty() { "(an input box of a shape not known to be empty)".into() } else { words.join("\n") })
 }
 /// Has the pane gone: herdr says there is no such pane. Some(false): it is there; None: herdr did not say.
 pub fn pane_gone(api: &Herdr, pane: &str) -> Option<bool> {
@@ -241,7 +232,7 @@ pub fn who_of(t: &Task) -> Option<Who> {
     let branch = if t.b("branch") { git_out(&folder_of(t.s("id")), &["rev-parse", "--verify", &format!("refs/heads/{}", t.s("branch"))]).unwrap_or_default() } else { String::new() };
     let wt = std::path::Path::new(t.s("worktree"));
     let (Ok(head), Some(changed)) = (git_out(wt, &["rev-parse", "HEAD"]), changes_of(wt)) else { return None };
-    Some(Who { work: format!("{head} {changed}"), api: h(t), pane: t.at("link").t("pane"), terminal: t.at("link").t("terminal"), session: t.t("session"), transcript: t.t("transcript"), agent: t.t("agent"), cwd: cwd_of(t), tip: branch, events: t.i("eventSeq"), wait_ms: wait_ms(Some(t)) })
+    Some(Who { work: format!("{head} {changed}"), api: h(t), pane: t.at("link").t("pane"), terminal: t.at("link").t("terminal"), session: t.t("session"), transcript: t.t("transcript"), agent: t.t("agent"), cwd: cwd_of(t), tip: branch, events: t.i("eventSeq"), wait_ms: wait_ms(Some(t)), own_turn: crate::actions::close::closing(t) })
 }
 /// `step`'s `save` for a task's own record (`closeout`): the line before the first hold (`was`) stays.
 pub fn save_to(id: &str, patch: Value, whole: bool) -> bool { save_if(id, patch, whole, &|_| true) }
@@ -258,8 +249,14 @@ pub fn save_if(id: &str, patch: Value, whole: bool, ok: &dyn Fn(&Obj) -> bool) -
     }).is_ok() && wrote.get()
 }
 pub fn gate(t: &Task) -> Gate {
-    if !on(Some(t)) || !t.at("link").b("pane") { return Gate::Go; }
+    let asked = crate::actions::close::closing(t); // a close you asked for: whatever the setting says
+    if !(on(Some(t)) || asked) || !t.at("link").b("pane") { return Gate::Go; }
     let id = t.s("id");
+    // With no agent in its pane before anything went in, or its pane gone before anything went in or after its agent was
+    // proved gone, there is no one to close out: the clean-up looks at its space.
+    let phase = t.at("closeout").s("phase");
+    if asked && phase.is_empty() && matches!(h(t).agent_get(t.at("link").s("pane")), Ok(None)) { return Gate::Go; }
+    if asked && (phase.is_empty() || phase == "agent_exited") && pane_gone(&h(t), t.at("link").s("pane")) == Some(true) { return Gate::Go; }
     // A park that never got as far as its agent's exit proves nothing for this closeout: it starts anew (park.rs).
     let t = &if super::park::unfinished(t) { super::park::drop_record(id); crate::store::tasks::get(id).unwrap_or_else(|| t.clone()) } else { t.clone() };
     let Some(w) = who_of(t) else { return held("its worktree cannot be read, so whether its work moved cannot be told; archive the task to close its space") };
@@ -279,6 +276,8 @@ pub fn hold(id: &str, same: &dyn Fn(&Task) -> bool, g: &Gate) {
         c.obj_mut("closeout").put("was", was.clone());
         c.put("msg", format!("{}{}{line}.", was, if was.is_empty() { "" } else if was.ends_with('.') { " " } else { ". " }));
         if matches!(g, Gate::Held(_)) { c.put("tidy", Value::Null); c.put("kept", json!([line])); }
+        // A close you asked for is over once held: nothing archives it; asked again, it starts from its record.
+        if matches!(g, Gate::Held(_)) && c.b("closeNow") { c.del("closeNow"); c.del("archiveAfterTidy"); }
         Ok(Change::Write)
     });
 }
