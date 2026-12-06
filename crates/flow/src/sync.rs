@@ -13,7 +13,7 @@ use crate::flow::git::{has_origin, head_of};
 use crate::json::*;
 use crate::store::fetch;
 use crate::store::repos::{branch_of, folder_of, git_out};
-use crate::store::settings::lookup::setting;
+use crate::store::settings::lookup::{setting, setting_text};
 use crate::store::tasks::Task;
 use std::collections::HashMap;
 use std::path::Path;
@@ -103,10 +103,12 @@ pub fn landed(t: &Task, tree: &str) -> Option<(String, String)> {
     if !via_remote(&root, t) { return None; }
     // Only a fetch that went through, never the ref a failed one left (remote_main takes that for a sync); and main is
     // where the remote says, now, under its very name (ls-remote also lists refs/heads/x/refs/heads/main): or no answer.
-    // The branch it lands on: the one its start named (`fromNamed`, or any but HEAD, main and master in a start saved
-    // before that field); else the remote's own default, asked of it now. An unnamed start's origin/main or master
-    // may be a guess (delegate/from.rs), made when the default could not be read here.
-    let named = t.s("from").strip_prefix("origin/").filter(|b| t.b("fromNamed") || !["HEAD", "main", "master"].contains(b)).filter(|b| *b != "HEAD");
+    // The branch it lands on: the one its start named (`fromNamed`; in a start saved before that field, any but main
+    // and master, or the one `workspace.from` names); else the remote's own default, asked of it now. An unnamed
+    // start's origin/main or master may be a guess (delegate/from.rs), made when the default could not be read here.
+    let set = setting_text("workspace.from", Some(t));
+    let legacy_named = |b: &str| !t.has("fromNamed") && (!["main", "master"].contains(&b) || crate::store::settings::from::named(&set) == Some(b));
+    let named = t.s("from").strip_prefix("origin/").filter(|b| *b != "HEAD" && (t.b("fromNamed") || legacy_named(b)));
     let b = match named {
         Some(b) => b.to_string(),
         None => {

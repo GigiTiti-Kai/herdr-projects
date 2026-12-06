@@ -201,6 +201,36 @@ fn work_on_main_of_a_task_started_from_develop_before_from_named_was_saved_stays
     wrong_branch(&settle(&id));
 }
 
+/// A task started from master before `fromNamed` was saved, in a repo whose remote default is trunk; its work is pushed
+/// to `onto` only.
+fn legacy_master(onto: &str) -> (World, String) {
+    let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never", "workspace.from": "master" }), ..Default::default() });
+    for b in ["master", "trunk"] { git(&w.root, &["push", "-q", "origin", &format!("main:{b}")]); }
+    git(&w.base.join("origin.git"), &["symbolic-ref", "HEAD", "refs/heads/trunk"]);
+    w.script(json!({ "worker": [{ "note": "Which one?" }] }));
+    let id = w.add("Legacy master");
+    delegate(&id);
+    assert_eq!(settle(&id).s("stage"), "asks");
+    sw::store::tasks::update(&id, |t| { t.put("from", "origin/master"); t.del("fromNamed"); Ok(sw::store::tasks::Change::Write) }).unwrap();
+    w.script(json!({ "worker": [work(json!([["push", "-q", "origin", format!("HEAD:{onto}")], ["checkout", "-q", "--detach"], ["branch", "-q", "-D", "@{-1}"]]))] }));
+    sw::actions::talk::tell(&id, "The first one.", false).unwrap();
+    (w, id)
+}
+
+#[test]
+fn a_task_started_from_master_before_from_named_was_saved_is_not_done_on_the_remotes_default() {
+    let (_w, id) = legacy_master("trunk");
+    wrong_branch(&settle(&id));
+}
+
+#[test]
+fn a_task_started_from_master_before_from_named_was_saved_is_done_on_master() {
+    let (w, id) = legacy_master("master");
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "done", "{}", t.s("msg"));
+    assert_eq!(t.s("mergeCommit"), git(&w.root, &["ls-remote", "origin", "refs/heads/master"]).split('\t').next().unwrap());
+}
+
 #[test]
 fn a_teardown_that_commits_on_another_branch_of_the_worktree_loses_nothing() {
     let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never", "workspace.teardown": "touch late.txt && git add late.txt && git -c user.email=a@t -c user.name=a commit -qm late" }), ..Default::default() });
