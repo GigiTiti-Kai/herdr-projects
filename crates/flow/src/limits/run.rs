@@ -53,6 +53,16 @@ fn sums(t: &Task) -> (f64, f64, f64) {
     }
     (files.values().sum::<f64>() + loose, base, total)
 }
+/// The same, said by you in so many words (a reply, "continue", "take it as it is"): also `limit.total` and the fresh
+/// sessions the board may start by itself (limits/fresh.rs) once more. Not what herdr reads of the agent alone.
+pub fn granted_by_you(t: &mut Task) {
+    if !t.at("limitStop").is_object() { return; }
+    if t.at("limitStop").s("what") == "total" {
+        for (k, used) in [("base", used_of(t)), ("totalBase", total_of(t))] { let b = t.at("spent").f(k) + used; t.obj_mut("spent").put(k, b); }
+    }
+    t.del("freshSessions");
+    granted(t);
+}
 /// How long this run has taken. A run the board carried on with after its limit was raised goes on from the time it
 /// had already taken (`runCarry`).
 pub fn ran_for(t: &Task, now: i64) -> i64 {
@@ -64,8 +74,6 @@ pub fn ran_for(t: &Task, now: i64) -> i64 {
 pub fn granted(t: &mut Task) {
     if !t.at("limitStop").is_object() { return; }
     if t.at("limitStop").s("what") == "tokens" { let used = used_of(t); let base = t.at("spent").f("base") + used; t.obj_mut("spent").put("base", base); }
-    if t.at("limitStop").s("what") == "total" { let used = total_of(t); let base = t.at("spent").f("totalBase") + used; t.obj_mut("spent").put("totalBase", base); }
-    t.del("freshSessions"); // and the fresh sessions the board may start by itself, all of them once more
     t.put("limitStop", Value::Null);
     t.put("runCarry", Value::Null);
 }

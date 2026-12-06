@@ -60,8 +60,10 @@ Where the tokens run out decides what stops:
 A long conversation costs more with every step: each request reads the whole conversation again. So near
 `limit.tokens` the board starts the agent afresh, with an empty conversation, instead of letting it run into the limit.
 
-- **When**: the task has used 85% of `limit.tokens` and either its agent is at work (the board counts every 15 seconds
-  while it works), or a review failed and its findings would go back to the agent.
+- **When**: the task has used 85% of `limit.tokens` and either its agent is at work on a turn the board gave it (the
+  board counts every 15 seconds while it works), or a review failed and its findings would go back to the agent. A turn
+  of yours (a reply, words typed in its terminal, a message it has not taken yet) is not cut short: your words are in no
+  note. It runs to its end, and stops there at the limit as before. Neither is a turn whose end was already reported.
 - **What**: the agent is stopped, and the same program starts again in the same pane, worktree and branch, with a new
   conversation. It is given a hand-over note: the task as it was given, that it is a fresh session (the first of at
   most 2) and why, the worktree and branch, its commits on the branch, how many files are changed and not committed,
@@ -71,10 +73,15 @@ A long conversation costs more with every step: each request reads the whole con
   session together. The tokens of the session that was stopped all count, also what it wrote in its last seconds.
 - **How many**: at most `limit.handovers` (2 by default) since you last carried on after a limit. Then near the limit
   nothing more happens: at the limit the task stops and waits for you under "needs you", as below, with the count in
-  its line (`stopped at 5m tokens after 2 fresh sessions`). Your "continue" gives it its fresh sessions once more.
-  `limit.handovers 0` turns them off.
+  its line (`stopped at 5m tokens after 2 fresh sessions`). Your word (a reply, "continue", "take it as it is") gives
+  it its fresh sessions once more; the agent seen at work again alone does not. `limit.handovers 0` turns them off.
+- **If the fresh session cannot be started** after the agent was stopped, the task fails and says so (`Could not start a
+  fresh session`), with its old conversation back: retry starts the agent in it again.
 - **What it may cost**: at most `limit.handovers` + 1 times `limit.tokens`, plus what one turn passes it by, unless
-  `limit.total` is lower. Set `limit.total` when you want one number for the whole task.
+  `limit.total` is lower. Set `limit.total` when you want one number for the whole task. A board that set
+  `limit.tokens` as its cap per task before fresh sessions existed may now spend up to three times that: set
+  `limit.handovers 0` or a `limit.total` to keep the old cap. The tokens of a request cut off by the stop are billed by
+  the provider but never written down, so they are not counted.
 - **Not for**: a task done several times at once, a planner, a chat, a parked task, or a program whose tokens cannot
   be counted. Those stop at their limit as before. Nor for the reviewer: a review is one conversation of its own.
 - **What is lost**: what the stopped agent had in mind and had not written down. Its changes stay in the worktree.

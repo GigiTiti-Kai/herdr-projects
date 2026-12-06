@@ -20,7 +20,8 @@ use crate::store::files::dir_of;
 use crate::store::handovers::{handover_line, handovers, log_handover, on_now};
 use crate::store::settings::lookup::{setting_text, work};
 use crate::store::settings::values::{tokens_of, tokens_say, NONE};
-use crate::store::tasks::Task;
+use crate::store::marks::pending_events;
+use crate::store::tasks::{get, update_wait, Change, Task};
 
 /// From this share of `limit.tokens` on, the agent is started afresh.
 pub const SHARE: f64 = 0.85;
@@ -39,7 +40,8 @@ pub fn due(t: &Task) -> Option<(String, f64)> {
 /// What a fresh session changes on the task, put back whole when it cannot be started.
 const KEPT: [&str; 9] = ["session", "transcript", "handled", "usage", "spent", "freshSessions", "handovers", "review", "reviewRounds"];
 /// Start the task's agent afresh, when `due` says it may. `findings`: what goes to it besides the note (a review's
-/// findings). `also`: what else changes on the task with it. True when the fresh session is on the task.
+/// findings). `also`: what else changes on the task with it. True when the fresh session is on the task, or when it
+/// could not be started after the agent was stopped: then the task has failed, visibly, with its old conversation kept.
 pub fn fresh_session(id: &str, g: &mut Guard, findings: &str, also: impl FnOnce(&mut Task)) -> Res<bool> {
     let t = g.check()?;
     if due(&t).is_none() { return Ok(false); }
@@ -48,22 +50,37 @@ pub fn fresh_session(id: &str, g: &mut Guard, findings: &str, also: impl FnOnce(
     let api = flow::task::h(&t);
     let pane = t.at("link").t("pane");
     if api.pane_get(&pane).is_none() { return Ok(false); }
-    let a = api.agent_get(&pane).ok().flatten();
+    let Ok(a) = api.agent_get(&pane) else { return Ok(false) }; // herdr cannot say: nothing is stopped on a guess
     // What it was at, read before it is stopped: its words, not its frames.
     let seen = last_lines(&agent_words(&read_screen(&api, &pane, a.as_ref().map(|a| a.s("agent_status")), 60)), 12);
-    if a.is_some() && !api.pane_quit(&pane, 6000) { return Ok(false); }
-    let (from, n, max) = (on_now(&t, &work(Some(&t)).t("worker.agent")), t.i("freshSessions") + 1, most(&t));
-    let why = format!("near its {limit} token limit, with {} used", tokens_say(used));
-    let memo = dir_of(id).join(format!("handover-{}.md", handovers(&t).len() + 1));
-    let who = format!("You are a fresh session of this task's agent ({from}), the {} of at most {max}. The session before you came near the task's token limit ({why}), so the board stopped it and started you with an empty conversation, to keep the cost down. Read only what you need.", ["first", "second", "third"].get(n as usize - 1).map(|s| s.to_string()).unwrap_or_else(|| format!("number {n}")));
-    let prompt = took_over_prompt(&t, &who, findings, &seen);
-    let _ = std::fs::write(&memo, format!("{prompt}\n"));
+    g.check()?; // a turn that ended meanwhile goes to the finish line, and nothing is stopped
+    if a.is_some() && !api.pane_quit(&pane, 6000) && !matches!(api.agent_get(&pane), Ok(None)) { return Ok(false); }
     let before: Obj = KEPT.iter().map(|k| (k.to_string(), t.at(k).clone())).collect();
+    match started(id, g, &t, (&limit, used), findings, &seen, also) {
+        Ok(()) => Ok(true),
+        // You stopped it, or archived it: it stays as you left it.
+        Err(e) if get(id).map(|t| t.s("stage") == "stopped" || t.b("archivedAt")).unwrap_or(true) => Err(e),
+        // Its agent is stopped and no fresh one is on it: said on the task, with its old conversation back for a retry.
+        Err(e) => {
+            let _ = update_wait(id, 10000, |t| { for (k, v) in before { t.insert(k, v); } Ok(Change::Write) });
+            fail(&mut Guard::free(id), failure("agent", "Could not start a fresh session", &format!("The agent was stopped near its token limit ({limit}) to start it afresh, and the fresh session could not be started: {}", e.msg), "Retry to start the agent again in its old conversation, or reply to it."), FailHow::default())?;
+            Ok(true)
+        }
+    }
+}
+/// The agent is stopped: the hand-over written on the task, and the same program started with a new conversation.
+fn started(id: &str, g: &mut Guard, t: &Task, (limit, used): (&str, f64), findings: &str, seen: &str, also: impl FnOnce(&mut Task)) -> Res<()> {
+    let (from, n, max) = (on_now(t, &work(Some(t)).t("worker.agent")), t.i("freshSessions") + 1, most(t));
+    let why = format!("near its {limit} token limit, with {} used", tokens_say(used));
+    let memo = dir_of(id).join(format!("handover-{}.md", handovers(t).len() + 1));
+    let who = format!("You are a fresh session of this task's agent ({from}), the {} of at most {max}. The session before you came near the task's token limit ({why}), so the board stopped it and started you with an empty conversation, to keep the cost down. Read only what you need.", ["first", "second", "third"].get(n as usize - 1).map(|s| s.to_string()).unwrap_or_else(|| format!("number {n}")));
+    let prompt = took_over_prompt(t, &who, findings, seen);
+    let _ = std::fs::write(&memo, format!("{prompt}\n"));
     let mut entry = Value::Null;
     g.set(|t| {
         log_handover(t, "worker", &from, &from, &why);
         let mut all = handovers(t);
-        if let Some(h) = all.last_mut().and_then(|h| h.as_object_mut()) { h.put("kind", "session"); h.put("tokens", used); h.put("limit", limit.clone()); h.put("memo", memo.display().to_string()); entry = Value::Object(h.clone()); }
+        if let Some(h) = all.last_mut().and_then(|h| h.as_object_mut()) { h.put("kind", "session"); h.put("tokens", used); h.put("limit", limit); h.put("memo", memo.display().to_string()); entry = Value::Object(h.clone()); }
         t.put("handovers", all);
         t.put("freshSessions", n);
         owe(t, "agent"); // what it wrote after the count above is read with the next count
@@ -71,23 +88,29 @@ pub fn fresh_session(id: &str, g: &mut Guard, findings: &str, also: impl FnOnce(
         t.obj_mut("spent").put("base", base);
         t.put("session", Value::Null); t.put("transcript", Value::Null); t.put("usage", Value::Null);
         let h = t.obj_mut("handled"); h.put("msg", Value::Null); h.put("pos", 0);
+        // What the stopped session reported is handled: its turn's end is not the fresh one's.
+        let seq = t.at("eventSeq").clone(); t.put("eventsHandled", seq); t.put("events", json!([]));
         also(t);
     })?;
     crate::memory_wait::hold(g)?; // too little memory for its program: it waits here
-    if let Err(e) = start_agent(id, g, &prompt, None) {
-        if !is_aborted(&e) { g.set(|t| { for (k, v) in before { t.insert(k, v); } })?; }
-        return Err(e);
-    }
+    start_agent(id, g, &prompt, None)?;
     let t = g.set(|t| { t.put("msg", handover_line(&entry)); t.put("since", crate::clock::now()); t.put("workAt", crate::clock::now()); })?;
     flow::sidebar::tell_sidebar(&t);
-    Ok(true)
+    Ok(())
+}
+/// A turn of yours (a reply, or words typed in its terminal): its words are in no note, so it is not cut short. It runs
+/// to its end, and stops there at its limit as it always did. Text typed into the running turn and not taken yet, too.
+fn yours(t: &Task) -> bool {
+    let board = t.at("expectedWake").is_object() || t.s("turnBy") == "start" || t.b("cutRetry");
+    !board || t.b("sent") || t.b("unsent")
 }
 /// The runner the limits' pass starts (`fresh`): the agent is near its token limit mid-turn.
 pub fn fresh_job(id: &str) {
     let Ok(Some(t)) = claim(id, "fresh", |_| {}) else { return };
     let mut g = Guard::new(id);
     g.expect(&t, &[]);
-    let working = t.s("stage") == "working" && flow::task::h(&t).agent_get(t.at("link").s("pane")).ok().flatten().map(|a| a.s("agent_status") == "working").unwrap_or(false);
+    // Its turn ended already (a report waits for the finish line), or it is not at work: nothing is stopped.
+    let working = t.s("stage") == "working" && pending_events(&t).is_empty() && !yours(&t) && flow::task::h(&t).agent_get(t.at("link").s("pane")).ok().flatten().map(|a| a.s("agent_status") == "working").unwrap_or(false);
     if working {
         if let Err(e) = fresh_session(id, &mut g, "", |_| {}) {
             if !is_aborted(&e) { let _ = fail(&mut g, failure("agent", "Could not start a fresh session", &e.msg, "Retry to start the agent again, or reply to it."), FailHow::default()); }

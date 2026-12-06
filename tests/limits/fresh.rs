@@ -118,6 +118,26 @@ fn findings_for_an_agent_near_its_limit_go_to_a_fresh_session_and_limit_total_ca
 }
 
 #[test]
+fn a_turn_of_yours_or_one_that_already_ended_is_not_cut_short() {
+    let w = world();
+    let id = at_work(&w, json!({ "limit.tokens": "500k" }), json!([]));
+    spends(&w, &id, 1, 450000);
+    // a turn that answers your reply: its words are in no note, so it runs to its end
+    sw::actions::talk::tell(&id, "And one more thing.", false).unwrap();
+    tick(&w, 1);
+    assert_eq!((settle(&id).s("stage"), starts(&w).len(), handovers(&task(&id)).len()), ("working", 1, 0));
+    // a turn whose end was reported, and waits for the finish line: nothing is stopped
+    sw::store::tasks::patch(&id, |t| { t.put("expectedWake", json!({ "reason": "review", "at": sw::clock::now() })); let n = t.f("eventsHandled") + 1.0; t.put("events", json!([{ "role": "agent", "n": n, "at": sw::clock::now() }])); }).unwrap();
+    sw::limits::fresh::fresh_job(&id);
+    assert_eq!((starts(&w).len(), handovers(&task(&id)).len()), (1, 0));
+    // the board's own turn with nothing waiting: started afresh, and what the stopped session reported is handled
+    sw::store::tasks::patch(&id, |t| { t.put("events", json!([])); t.put("sent", Value::Null); }).unwrap();
+    sw::limits::fresh::fresh_job(&id);
+    let t = settle(&id);
+    assert_eq!((starts(&w).len(), sessions(&t).len(), sw::store::marks::pending_events(&t).len()), (2, 1, 0), "{}", t.at("failure"));
+}
+
+#[test]
 fn with_limit_handovers_0_nothing_happens_near_the_limit_as_before() {
     let w = world();
     let id = at_work(&w, json!({ "limit.tokens": "500k", "limit.handovers": 0 }), json!([]));

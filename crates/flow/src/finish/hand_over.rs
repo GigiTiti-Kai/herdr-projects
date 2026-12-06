@@ -32,9 +32,11 @@ fn done_so_far(t: &Task) -> String {
     let tree = cwd_of(t);
     let base = if t.b("baseSha") { t.t("baseSha") } else if t.b("from") { t.t("from") } else { "HEAD".into() };
     let commits: Vec<String> = git_out(&tree, &["log", "--oneline", "--no-decorate", "-20", &format!("{base}..HEAD")]).unwrap_or_default().lines().filter(|l| !l.is_empty()).map(String::from).collect();
-    let loose = flow::git::dirty(&tree).lines().filter(|l| !l.is_empty()).count();
+    let dirty = flow::git::dirty(&tree);
+    let files: Vec<&str> = dirty.lines().filter(|l| !l.is_empty()).collect();
+    let loose = files.len();
     [if commits.is_empty() { "It committed nothing on this branch yet.".to_string() } else { format!("Its commits on this branch so far, newest first:\n{}", commits.iter().map(|c| format!("- {c}")).collect::<Vec<_>>().join("\n")) },
-        if loose > 0 { format!("{loose} file{} changes that are not committed yet.", if loose == 1 { " has" } else { "s have" }) } else { String::new() }]
+        if loose > 0 { format!("{loose} file{} changes that are not committed yet:\n{}", if loose == 1 { " has" } else { "s have" }, files.iter().take(20).map(|f| format!("- {}", f.trim())).collect::<Vec<_>>().join("\n")) } else { String::new() }]
         .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n")
 }
 /// The findings that are still open: the last review's, when it failed the gate and the work has not passed one since.

@@ -28,9 +28,9 @@ pub fn stop_at(id: &str, what: &str, limit: &str, used: f64, how: StopHow) -> Op
         if how.review { ls.put("review", true); }
         if how.ready { ls.put("ready", true); }
         if !how.done.is_empty() { ls.put("done", how.done.clone()); }
-        if fresh > 0 { ls.put("freshSessions", fresh); }
+        if fresh > 0 && what != "time" { ls.put("freshSessions", fresh); }
         t.put("limitStop", ls);
-        t.put("msg", format!("{}{}", stop_line(&what, &limit), if fresh > 0 { format!(" after {fresh} fresh session{}", if fresh == 1 { "" } else { "s" }) } else { String::new() }));
+        t.put("msg", format!("{}{}", stop_line(&what, &limit), if fresh > 0 && what != "time" { format!(" after {fresh} fresh session{}", if fresh == 1 { "" } else { "s" }) } else { String::new() }));
         t.put("runCarry", Value::Null);
         Ok(Change::Write)
     }).ok();
@@ -44,10 +44,11 @@ pub fn tokens_over(id: &str, role: &str) -> Option<(String, f64)> {
 }
 /// The same of a task as it stands, with nothing read: asked before anything merges by itself.
 pub fn over_now(t: &Task) -> Option<(String, f64)> { which(t).map(|(_, limit, used)| (limit, used)) }
-/// Which token limit the task has reached, `limit.tokens` first, then `limit.total`: (what, limit, used).
+/// Which token limit the task has reached, `limit.total` first (carrying on after it gives both), then `limit.tokens`:
+/// (what, limit, used).
 pub fn which(t: &Task) -> Option<(String, String, f64)> {
     if !limit_said(t) { return None; }
-    for (what, used) in [("tokens", used_of(t)), ("total", total_of(t))] {
+    for (what, used) in [("total", total_of(t)), ("tokens", used_of(t))] {
         let limit = setting_text(&format!("limit.{what}"), Some(t));
         if limit != NONE && used >= tokens_of(&limit) as f64 { return Some((what.to_string(), limit, used)); }
     }
