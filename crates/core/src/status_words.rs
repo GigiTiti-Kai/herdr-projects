@@ -16,6 +16,8 @@ pub mod words {
     pub const PLAN: &str = "plan ready";
     pub const TODO: &str = "to do";
     pub const DONE: &str = "done";
+    /// Done, nothing left for you, its pane still open (shown/ready_to_close.rs).
+    pub const CLOSE: &str = "ready to close";
     pub const WRONG: &str = "went wrong";
     pub const BEHIND: &str = "behind main";
     pub const PICK: &str = "pick one";

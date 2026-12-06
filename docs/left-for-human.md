@@ -53,7 +53,10 @@ Where the board reads it: its closing note, `closing.md` in the task's folder, d
   never the section either: its heading, its items and its `none` count for nothing.
 - A line that ends in a colon on its own (`The following need your OK:`) leads in to what follows: never an item.
 - `none`, `None.`, `**None**`, `n/a`, `nothing`, `なし`, `特になし` at the start of an item or line: nothing is left (what it
-  explains after it changes nothing), and a section with no lines at all leaves nothing. `None, but …` is an item.
+  explains after it changes nothing), and a section with no lines at all leaves nothing. So does a none with its why in
+  brackets after it: `none（記録は decisions/x.md に残した）`, `None (recorded in the PR).` `None, but …` is an item, and so
+  is a bracket that opens with a but (`なし（ただし本番は要承認）`, `none (but restart the board)`) or words after the
+  bracket.
 - A note with no such heading leaves nothing: tasks from before the rule are done as they were.
 - Anything else under the heading is an item. When in doubt the board shows it rather than bury it.
 - The section is read once, when the task reaches done. A task that leaves done (talked to again, sent back) drops what

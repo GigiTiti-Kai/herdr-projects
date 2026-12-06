@@ -38,7 +38,7 @@ pub fn bands<'a>(rules: &[String], rows: impl IntoIterator<Item = &'a Obj>, now:
     let mut out: Vec<Band> = vec![];
     for r in rows.into_iter().filter(|r| !r.b("archivedAt")) {
         let at = section_of(r, now);
-        if at == "done" { continue; }
+        if at == "done" || at == super::ready_to_close::READY_TO_CLOSE { continue; }
         let (name, by_entry) = match named(rules, r) { Some(n) => (n, true), None => (repo(r), false) };
         let b = match out.iter().position(|b| b.name == name) { Some(k) => &mut out[k], None => { out.push(Band { name, n: 0, at, at_n: 0, named: by_entry }); out.last_mut().unwrap() } };
         b.n += 1;

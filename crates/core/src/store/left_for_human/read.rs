@@ -51,12 +51,20 @@ fn blocks(note: &str) -> Vec<Block> {
 /// The words without the marks of a heading written as a line of its own (`X:`; `**X**` and `## X ##` are read already).
 fn bare(line: &str) -> &str { line.trim().trim_end_matches([':', '：']).trim() }
 fn is_heading(words: &str) -> bool { bare(words).eq_ignore_ascii_case(super::HEADING) }
-/// "none" and its kin with nothing after them but punctuation: "None, but …" is an item, shown rather than buried.
+/// "none" and its kin with nothing after them but punctuation, or a note in brackets on why (`none（記録は … に残した）`):
+/// "None, but …" is an item, shown rather than buried, and so is a bracket that opens with a but (`なし（ただし …）`).
 fn is_none(item: &str) -> bool {
-    let l = item.trim().to_lowercase();
-    let l = l.trim_end_matches(|c: char| c.is_whitespace() || c.is_ascii_punctuation() || "。．、！".contains(c));
-    ["none", "n/a", "nothing", "なし", "無し", "特になし", "特に無し"].contains(&l)
+    // Punctuation at the end goes, a closing bracket only once the bracket is looked at.
+    let end = |s: &str, bracket: bool| s.trim_end_matches(|c: char| (c.is_whitespace() || c.is_ascii_punctuation() || "。．、！".contains(c)) && (bracket || c != ')')).to_string();
+    let l = end(&item.trim().to_lowercase(), false);
+    let l = match l.split_once(['(', '（']) {
+        Some((head, why)) if l.ends_with([')', '）']) && !BUT.iter().any(|b| why.trim_start().starts_with(b)) => end(head, true),
+        _ => end(&l, true),
+    };
+    ["none", "n/a", "nothing", "なし", "無し", "特になし", "特に無し"].contains(&l.as_str())
 }
+/// What opens a bracket that adds a decision rather than explains a none.
+const BUT: [&str; 6] = ["ただし", "但し", "but", "however", "except", "が、"];
 /// A line that ends in a colon on its own (`The following need your OK:`): it leads in to what follows, never an item.
 fn lead_in(line: &str) -> bool { line.trim().ends_with([':', '：']) }
 /// The items under the last "Waiting for the human" heading of a note; None when the note has no such heading. The
