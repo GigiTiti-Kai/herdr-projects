@@ -103,8 +103,9 @@ pub fn landed(t: &Task, tree: &str) -> Option<String> {
     let (target, _) = remote_main(&root, t, tree).ok()?;
     let on = |r: &str| git_out(tree, &["merge-base", "--is-ancestor", r, &target]).is_ok();
     let head = git_out(tree, &["rev-parse", "--verify", "-q", "HEAD^{commit}"]).ok()?;
-    let tip = git_out(tree, &["rev-parse", "--verify", "-q", &format!("refs/heads/{}^{{commit}}", t.s("branch"))]).ok();
-    (on(&head) && tip.as_deref().is_none_or(on)).then_some(target)
+    // Empty when the branch is gone; a git that cannot say is no answer (None), never "gone".
+    let tip = git_out(tree, &["for-each-ref", "--format=%(objectname)", &format!("refs/heads/{}", t.s("branch"))]).ok()?;
+    (on(&head) && tip.lines().all(on)).then_some(target)
 }
 /// What a sync found: current, merged, conflict, skip or error (and clean, for a test merge), with what it looked at.
 #[derive(Clone, Debug, Default)]

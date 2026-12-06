@@ -172,7 +172,21 @@ fn landed_itself(then: Value) -> Value {
     steps.extend(then.as_array().cloned().unwrap_or_default());
     work(Value::Array(steps))
 }
-fn wrong_branch(t: &Obj) { assert_eq!(t.s("stage"), "failed", "{}", t.s("msg")); assert_eq!(t.at("failure").s("title"), "Task is on the wrong branch"); assert!(!t.b("prMerged")); }
+fn has_branch(w: &World, b: &str) -> bool { !git(&w.root, &["for-each-ref", &format!("refs/heads/{b}")]).is_empty() }
+/// Failed as before, with its worktree and branch left as they were.
+fn wrong_branch(t: &Obj) { assert_eq!(t.s("stage"), "failed", "{}", t.s("msg")); assert_eq!(t.at("failure").s("title"), "Task is on the wrong branch"); assert!(!t.b("prMerged")); assert!(Path::new(t.s("worktree")).exists()); }
+/// Done as merged, its worktree and branch cleaned up.
+fn merged_outside(w: &World, id: &str) -> Obj {
+    let wt = task(id).t("worktree");
+    let t = settle(id);
+    let main = on_main(w);
+    assert_eq!(t.s("stage"), "done", "{} {}", t.s("msg"), t.at("failure"));
+    assert_eq!(t.s("msg"), format!("Merged outside the board: {}", &main[..12]));
+    assert_eq!(t.s("mergeCommit"), main); assert!(t.b("prMerged") && t.b("mergedAt") && !t.b("failure") && !t.b("kept"));
+    assert!(!Path::new(&wt).exists() && !has_branch(w, t.s("branch")), "cleaned up");
+    assert!(!gh_log(w).contains("pr create"));
+    t
+}
 
 #[test]
 fn work_merged_outside_the_board_that_left_its_worktree_detached_is_done_not_on_the_wrong_branch() {
@@ -180,12 +194,16 @@ fn work_merged_outside_the_board_that_left_its_worktree_detached_is_done_not_on_
     w.script(json!({ "worker": [landed_itself(json!([]))] }));
     let id = w.add("Landed itself");
     delegate(&id);
-    let t = settle(&id);
-    let main = on_main(&w);
-    assert_eq!(t.s("stage"), "done", "{} {}", t.s("msg"), t.at("failure"));
-    assert_eq!(t.s("msg"), format!("Merged outside the board: {}", &main[..12]));
-    assert_eq!(t.s("mergeCommit"), main); assert!(t.b("prMerged") && t.b("mergedAt") && !t.b("failure"));
-    assert!(!gh_log(&w).contains("pr create"));
+    merged_outside(&w, &id);
+}
+
+#[test]
+fn work_merged_outside_the_board_whose_branch_is_still_there_and_on_main_is_done_too() {
+    let w = pr_world();
+    w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], ["checkout", "-q", "--detach"]]))] }));
+    let id = w.add("Branch kept");
+    delegate(&id);
+    merged_outside(&w, &id);
 }
 
 #[test]
@@ -204,7 +222,9 @@ fn a_landed_head_with_unlanded_commits_on_the_tasks_branch_stays_on_the_wrong_br
     w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], more, ["checkout", "-q", "--detach", "HEAD~1"]]))] }));
     let id = w.add("Half landed");
     delegate(&id);
-    wrong_branch(&settle(&id));
+    let t = settle(&id);
+    wrong_branch(&t);
+    assert_eq!(git(&w.root, &["log", "-1", "--format=%s", t.s("branch")]), "more", "the unlanded commit is kept");
 }
 
 #[test]
