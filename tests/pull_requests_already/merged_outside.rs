@@ -231,6 +231,20 @@ fn a_task_started_from_master_before_from_named_was_saved_cannot_tell_and_stays_
 }
 
 #[test]
+fn a_task_started_from_main_before_from_named_was_saved_is_done_when_main_is_the_remotes_default() {
+    // name or guess, both are main here: no doubt where it lands
+    let w = pr_world();
+    w.script(json!({ "worker": [{ "note": "Which one?" }] }));
+    let id = w.add("Legacy main");
+    delegate(&id);
+    assert_eq!(settle(&id).s("stage"), "asks");
+    sw::store::tasks::update(&id, |t| { t.put("from", "origin/main"); t.del("fromNamed"); Ok(sw::store::tasks::Change::Write) }).unwrap();
+    w.script(json!({ "worker": [landed_itself(json!([]))] }));
+    sw::actions::talk::tell(&id, "The first one.", false).unwrap();
+    merged_outside(&w, &id);
+}
+
+#[test]
 fn a_teardown_that_commits_on_another_branch_of_the_worktree_loses_nothing() {
     let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never", "workspace.teardown": "touch late.txt && git add late.txt && git -c user.email=a@t -c user.name=a commit -qm late" }), ..Default::default() });
     w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], ["checkout", "-q", "-b", "other"]]))] }));

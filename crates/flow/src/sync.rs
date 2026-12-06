@@ -106,17 +106,17 @@ pub fn landed(t: &Task, tree: &str) -> Option<(String, String)> {
     // The branch it lands on: the one its start named (`fromNamed`; in a start saved before that field, any but main
     // and master); else the remote's own default, asked of it now. An unnamed start's origin/main or master may be a
     // guess (delegate/from.rs), made when the default could not be read here. A start saved before `fromNamed` with
-    // origin/main or master cannot say which it was (today's workspace.from may not be what it started with): no answer.
+    // origin/main or master cannot say which it was: only when the remote's default is that same branch do both agree.
     let from = t.s("from").strip_prefix("origin/").filter(|b| *b != "HEAD");
     let guess = from.is_some_and(|b| ["main", "master"].contains(&b));
-    if !t.has("fromNamed") && guess { return None; }
-    let named = from.filter(|_| t.b("fromNamed") || !guess);
-    let b = match named {
-        Some(b) => b.to_string(),
-        None => {
-            let said = fetch::quiet_git(tree, &["ls-remote", "--symref", "origin", "HEAD"], 60000).ok()?;
-            said.lines().find_map(|l| l.strip_prefix("ref: refs/heads/").and_then(|r| r.strip_suffix("\tHEAD"))).map(str::to_string)?
-        }
+    let default = || -> Option<String> {
+        let said = fetch::quiet_git(tree, &["ls-remote", "--symref", "origin", "HEAD"], 60000).ok()?;
+        said.lines().find_map(|l| l.strip_prefix("ref: refs/heads/").and_then(|r| r.strip_suffix("\tHEAD"))).map(str::to_string)
+    };
+    let b = match from {
+        Some(b) if t.b("fromNamed") || !guess => b.to_string(),
+        Some(b) if !t.has("fromNamed") => default().filter(|d| d == b)?,
+        _ => default()?,
     };
     fetch_main(tree, &b).ok()?;
     let target = git_out(tree, &["rev-parse", "--verify", "-q", &format!("refs/remotes/origin/{b}^{{commit}}")]).ok()?;
