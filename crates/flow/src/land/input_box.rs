@@ -65,7 +65,8 @@ fn composer(screen: &str) -> Shape {
 }
 /// Some(""): empty. Some(words): anything else, which is never taken for empty: words of yours, a box of a shape not
 /// known. None: no input box seen.
-/// shortcut: Claude Code's and Codex's boxes as they were drawn on 2026-11-09; another program's, or a new look, waits for you.
+/// shortcut: Claude Code's and Codex's boxes as they were drawn on 2026-11-09 (and Claude Code's on 2026-12-06);
+/// another program's box, or a new look of theirs, holds the closeout until a real screen of it is added to the tests.
 pub fn draft(screen: &str) -> Option<String> {
     let text = plain(screen);
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();

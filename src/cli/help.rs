@@ -46,6 +46,10 @@ pub const HELP: &str = r#"herdr-projects: a work board for herdr
                                                 on a chat-only task: end the conversation, as it is
   herdr-projects details <id>                  failure details, review, next steps, and what it used against its limits
   herdr-projects archive|restore|clear <id>
+  herdr-projects close <id>                    end a done task properly: its agent saves its record and exits, its
+                                                worktree goes once merged with nothing unsaved (else it stays, said why),
+                                                its space closes, then it is archived
+  herdr-projects archive <id> --now            archive a task that is closing at once, without waiting for its closeout
   herdr-projects pin|unpin <id | machine | project> [--on MACHINE]
                                                 pin a task, a machine or a project (or unpin it): it gets a yellow pin mark ★ and
                                                 shows under the board's Pinned filter. --on MACHINE: a project of another machine

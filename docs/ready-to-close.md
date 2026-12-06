@@ -2,9 +2,11 @@
 
 **A task that is done, leaves you nothing, and still has its agent's pane open stands under its own heading, `ready to
 close`.** Nothing of it is left to do: its work is merged (or finished with nothing to merge), its closing note leaves
-you nothing, and its agent is at rest. Archive the task, or exit its agent yourself, whenever you like. Archiving
-closes its space at once, with whatever runs in it: unlike the board's own clean-up, it does not wait for a command its
-agent left running there (the task's line then says what still runs). Look first if you set something going in it.
+you nothing, and its agent is at rest. Close it whenever you like: `Ctrl+A` on it has its agent save its record and
+exit, removes its worktree once merged with nothing unsaved, closes its space and archives it
+([closing a task](closing.md)). `Ctrl+A` again while it closes archives it at once instead, as archiving did before:
+its space closes with whatever runs in it (the task's line then says what still runs). Look first if you set something
+going in it.
 
 ```
  ▾ working
@@ -32,7 +34,8 @@ All of these at once:
 It goes back under **done** by itself when any of that stops being so:
 
 - its pane closes: the board's own clean-up ([when a task is done](how-work-gets-done.md#when-a-task-is-done)), the agent
-  exiting and its pane closed, or archiving it;
+  exiting and its pane closed, or archiving it. A task you asked to close stays here, whatever its agent does, until it
+  is archived;
 - a turn starts in its pane (you typed to it): it is not to be closed while it works;
 - its agent exits, or Herdr cannot say where its agent stands;
 - its pane cannot be read (Herdr not running, another session): the board does not guess.

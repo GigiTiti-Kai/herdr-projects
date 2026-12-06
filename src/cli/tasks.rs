@@ -160,7 +160,8 @@ pub fn command(cmd: &str, a: &Args) -> Res<(Value, String)> {
             (Value::Object(out), said)
         }
         "archive" | "restore" | "unarchive" if flags.has("on") => crate::fail!("--on goes with a whole project: herdr-projects {cmd} --repo NAME --on MACHINE"),
-        "archive" => { let t = archive::archive(&need(1, "an id")?)?; (shown_of(t.s("id")), format!("{}: archived", t.s("id"))) }
+        "archive" => { let id = need(1, "an id")?; let t = if flags.b("now") { archive::archive_now(&id)? } else { archive::archive(&id)? }; (shown_of(t.s("id")), format!("{}: archived", t.s("id"))) }
+        "close" => { let (t, line) = crate::actions::close::close(&need(1, "an id")?)?; (shown_of(t.s("id")), line) }
         "restore" | "unarchive" => { let t = archive::restore(&need(1, "an id")?)?; (shown_of(t.s("id")), format!("{}: restored", t.s("id"))) }
         "clear" => {
             let (id, kept, ends) = archive::clear(&need(1, "an id")?)?;
