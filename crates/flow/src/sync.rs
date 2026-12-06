@@ -124,6 +124,10 @@ pub fn landed(t: &Task, tree: &str) -> Option<(String, String)> {
     let at_remote = fetch::quiet_git(tree, &["ls-remote", "origin", &own_main], 60000).ok()?; // as long as a fetch may take
     if !at_remote.lines().any(|l| l.split_once('\t') == Some((target.as_str(), own_main.as_str()))) { return None; }
     let on = |r: &str| git_out(tree, &["merge-base", "--is-ancestor", r, &target]).is_ok();
+    // The task's branch at the remote too (an open pull request's): what it holds must be on main, or be no answer.
+    let theirs = format!("refs/heads/{}", t.s("branch"));
+    let said = fetch::quiet_git(tree, &["ls-remote", "origin", &theirs], 60000).ok()?;
+    if said.lines().filter_map(|l| l.split_once('\t')).any(|(sha, r)| r == theirs && !on(sha)) { return None; }
     let head = git_out(tree, &["rev-parse", "--verify", "-q", "HEAD^{commit}"]).ok()?;
     // Empty when the branch is gone; a git that cannot say is no answer (None), never "gone". for-each-ref also lists
     // the refs below the name (task/other), so only the very name counts.

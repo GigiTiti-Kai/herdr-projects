@@ -245,6 +245,16 @@ fn a_task_started_from_main_before_from_named_was_saved_is_done_when_main_is_the
 }
 
 #[test]
+fn work_only_on_the_tasks_branch_at_the_remote_stays_on_the_wrong_branch() {
+    // pushed for its pull request, then the worktree moved onto main's commit and the local branch went
+    let w = pr_world();
+    w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD"], ["fetch", "-q", "origin", "main"], ["checkout", "-q", "-b", "other", "FETCH_HEAD"], ["branch", "-q", "-D", "@{-1}"]]))] }));
+    let id = w.add("Pushed only");
+    delegate(&id);
+    wrong_branch(&settle(&id));
+}
+
+#[test]
 fn a_teardown_that_commits_on_another_branch_of_the_worktree_loses_nothing() {
     let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never", "workspace.teardown": "touch late.txt && git add late.txt && git -c user.email=a@t -c user.name=a commit -qm late" }), ..Default::default() });
     w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], ["checkout", "-q", "-b", "other"]]))] }));
