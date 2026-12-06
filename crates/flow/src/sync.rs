@@ -107,7 +107,7 @@ pub fn landed(t: &Task, tree: &str) -> Option<(String, String)> {
     fetch_main(tree, &b).ok()?;
     let target = git_out(tree, &["rev-parse", "--verify", "-q", &format!("refs/remotes/origin/{b}^{{commit}}")]).ok()?;
     let own_main = format!("refs/heads/{b}");
-    let at_remote = git_out(tree, &["ls-remote", "origin", &own_main]).ok()?;
+    let at_remote = fetch::quiet_git(tree, &["ls-remote", "origin", &own_main], 60000).ok()?; // as long as a fetch may take
     if !at_remote.lines().any(|l| l.split_once('\t') == Some((target.as_str(), own_main.as_str()))) { return None; }
     let on = |r: &str| git_out(tree, &["merge-base", "--is-ancestor", r, &target]).is_ok();
     let head = git_out(tree, &["rev-parse", "--verify", "-q", "HEAD^{commit}"]).ok()?;

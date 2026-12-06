@@ -27,6 +27,7 @@ pub fn mark_merged(g: &mut Guard, t: &Task, target: &str, tip: &str) -> Res<()> 
     let d = g.set(|t| {
         t.put("stage", "done"); t.put("mergedAt", now()); t.put("mergeCommit", target); t.put("tidy", mark.clone().unwrap_or(Value::Null)); t.put("msg", format!("Merged outside the board: {short}"));
         t.put("failure", Value::Null); t.put("prFailure", Value::Null); t.put("prMerged", true); t.put("prState", "merged"); t.put("autoMerge", false); t.put("mergeIntent", Value::Null);
+        t.put("mergedOutside", true); // its clean-up keeps a worktree left on a detached HEAD (land/cleanup.rs)
     })?;
     tell_sidebar(&d);
     crate::land::tidy(d.s("id"), mode);

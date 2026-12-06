@@ -20,8 +20,14 @@ fn landed_itself(then: Value) -> Value {
 fn has_branch(w: &World, b: &str) -> bool { git(&w.root, &["for-each-ref", "--format=%(refname)", "refs/heads"]).lines().any(|r| r == format!("refs/heads/{b}")) }
 /// Failed as before, with its worktree and branch left as they were.
 fn wrong_branch(t: &Obj) { assert_eq!(t.s("stage"), "failed", "{}", t.s("msg")); assert_eq!(t.at("failure").s("title"), "Task is on the wrong branch"); assert!(!t.b("prMerged")); assert!(Path::new(t.s("worktree")).exists()); }
-/// Done as merged, and cleaned up as a merged pull request is: worktree and branch gone.
+/// Done as merged, and cleaned up as a merged pull request is, except its worktree left on a detached HEAD.
 fn merged_outside(w: &World, id: &str) -> Obj {
+    let t = done_as_merged(w, id);
+    assert!(Path::new(t.s("worktree")).exists() && t.s("msg").contains("on a detached HEAD"), "{}", t.s("msg"));
+    t
+}
+/// Done as merged, worktree and branch gone.
+fn cleaned_up(w: &World, id: &str) -> Obj {
     let t = done_as_merged(w, id);
     assert_eq!(git(&w.root, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1, "only your checkout is left: {}", t.s("msg"));
     assert!(t.at("worktree").is_null() && !t.b("kept") && !has_branch(w, t.s("branch")), "cleaned up: {}", t.s("msg"));
@@ -52,7 +58,18 @@ fn work_merged_outside_the_board_whose_branch_is_still_there_and_on_main_is_clea
     w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], ["checkout", "-q", "-b", "other"]]))] }));
     let id = w.add("Branch kept");
     delegate(&id);
-    merged_outside(&w, &id);
+    cleaned_up(&w, &id);
+}
+
+#[test]
+fn a_teardown_that_commits_on_the_detached_head_loses_nothing() {
+    // the worktree left on a detached HEAD is kept before its teardown runs: a commit there would be on no branch
+    let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never", "workspace.teardown": "touch late.txt && git add late.txt && git -c user.email=a@t -c user.name=a commit -qm late" }), ..Default::default() });
+    w.script(json!({ "worker": [landed_itself(json!([]))] }));
+    let id = w.add("Late commit");
+    delegate(&id);
+    let t = merged_outside(&w, &id);
+    assert!(git(Path::new(t.s("worktree")), &["log", "-1", "--format=%s"]) != "late", "the teardown did not run");
 }
 
 #[test]
