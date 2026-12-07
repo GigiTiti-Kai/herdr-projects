@@ -165,3 +165,19 @@ fn with_its_own_turn_end_report_cut_off_told_to_carry_on_and_the_finished_turn_g
     let t = settle(&id);
     assert_eq!(t.s("stage"), "approval", "{}", t.at("failure")); assert_eq!(t.s("summary"), "Carried on and finished it.");
 }
+
+#[test]
+fn the_fake_agent_s_reply_is_later_than_its_turn_s_start_also_when_the_wall_clock_steps_back_meanwhile() {
+    let w = cut_world("120000,240000", json!({ "worker.agent": "pi" }));
+    w.script(json!({ "worker": [{ "status": "working", "after": 0, "then": { "ends": "pi-socket-closed" } }, work()], "reviewer": [pass()] }));
+    let id = w.add("Clock steps back");
+    delegate(&id);
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "working", "{}", t.at("failure"));
+    // the wall clock is 3s behind the turn's start when the agent's turn ends (as seen under load on WSL)
+    sw::clock::set(Some(t.i("armedAt") - 3000));
+    w.go_on(&t);
+    sw::clock::set(None);
+    let t = settle(&id);
+    assert_eq!((t.s("stage"), t.at("failure").s("title")), ("failed", "Agent cut off"), "the reply was read, not dropped");
+}
