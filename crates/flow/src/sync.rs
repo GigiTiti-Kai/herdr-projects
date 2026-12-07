@@ -106,8 +106,9 @@ pub fn landed(t: &Task, tree: &str) -> Option<(String, String, String)> {
     // where the remote says, now, under its very name (ls-remote also lists refs/heads/x/refs/heads/main): or no answer.
     // The branch it lands on: the one its start named (`fromNamed`; in a start saved before that field, any but main
     // and master); else the remote's own default, asked of it now. An unnamed start's origin/main or master may be a
-    // guess (delegate/from.rs), made when the default could not be read here. A start saved before `fromNamed` with
-    // origin/main or master cannot say which it was: only when the remote's default is that same branch do both agree.
+    // guess (delegate/from.rs), made when the default could not be read here. `main` is never a branch's name in
+    // workspace.from (it is the word for the default), so a start saved before `fromNamed` with origin/main meant the
+    // default; with origin/master it cannot say which it was: only when the remote's default is master do both agree.
     let from = t.s("from").strip_prefix("origin/").filter(|b| *b != "HEAD");
     let guess = from.is_some_and(|b| ["main", "master"].contains(&b));
     let default = || -> Option<String> {
@@ -116,7 +117,7 @@ pub fn landed(t: &Task, tree: &str) -> Option<(String, String, String)> {
     };
     let b = match from {
         Some(b) if t.b("fromNamed") || !guess => b.to_string(),
-        Some(b) if !t.has("fromNamed") => default().filter(|d| d == b)?,
+        Some(b) if !t.has("fromNamed") && b == "master" => default().filter(|d| d == b)?,
         _ => default()?,
     };
     fetch_main(tree, &b).ok()?;

@@ -99,3 +99,21 @@ fn a_task_started_from_main_before_from_named_was_saved_is_done_when_main_is_the
     sw::actions::talk::tell(&id, "The first one.", false).unwrap();
     merged_outside(&w, &id);
 }
+
+#[test]
+fn a_task_started_from_main_before_from_named_was_saved_lands_on_the_remotes_default_whatever_its_name() {
+    // `main` in workspace.from is the word for the default, never a branch's name: origin/main meant the default (trunk)
+    let w = pr_world();
+    git(&w.root, &["push", "-q", "origin", "main:trunk"]);
+    git(&w.base.join("origin.git"), &["symbolic-ref", "HEAD", "refs/heads/trunk"]);
+    w.script(json!({ "worker": [{ "note": "Which one?" }] }));
+    let id = w.add("Legacy main on trunk");
+    delegate(&id);
+    assert_eq!(settle(&id).s("stage"), "asks");
+    sw::store::tasks::update(&id, |t| { t.put("from", "origin/main"); t.del("fromNamed"); Ok(sw::store::tasks::Change::Write) }).unwrap();
+    w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:trunk"], ["checkout", "-q", "--detach"], ["branch", "-q", "-D", "@{-1}"]]))] }));
+    sw::actions::talk::tell(&id, "The first one.", false).unwrap();
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "done", "{} {}", t.s("msg"), t.at("failure"));
+    assert_eq!(t.s("mergeCommit"), git(&w.root, &["ls-remote", "origin", "refs/heads/trunk"]).split('\t').next().unwrap());
+}
