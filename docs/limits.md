@@ -1,12 +1,16 @@
 # Limits: time and tokens
 
-**Two settings put a cap on what a task may cost.** When a task reaches one, its agent is stopped, its work is kept, and
-it waits for you. Nothing is merged. Both are `none` until you set them, so a board that sets neither works as before.
+**Three settings put a cap on what a task may cost.** When a task reaches one, its agent is stopped, its work is kept,
+and it waits for you. Nothing is merged. All three are `none` until you set them, so a board that sets none works as
+before. A fourth, `limit.handovers`, lets the board start the agent afresh near `limit.tokens` before it stops
+([a fresh session near the limit](#a-fresh-session-near-the-limit)).
 
 | Setting | Values | Means |
 |---|---|---|
 | `limit.time` | a time (`2h`, `45m`, `90s`) or `none` | the longest one run of an agent may take |
-| `limit.tokens` | a count (`2m`, `500k`, `1.5m`) or `none` | the most tokens a task may use, in all |
+| `limit.tokens` | a count (`2m`, `500k`, `1.5m`) or `none` | the most tokens a task may use, in all (since its last fresh session, when it had one) |
+| `limit.handovers` | a count, `2` by default; `0` for never | how many times the agent is started afresh near `limit.tokens` |
+| `limit.total` | a count (`10m`, `15m`) or `none` | the most tokens a task may use, every fresh session together |
 
 ```
 herdr-projects set limit.time 2h                      # for every task of yours
@@ -51,6 +55,73 @@ Where the tokens run out decides what stops:
   ending as done. Carrying on is what ends it.
 - **A turn the provider cut off**, the agent's or the reviewer's, is not retried by itself on a task at its limit.
 
+## A fresh session near the limit
+
+A long conversation costs more with every step: each request reads the whole conversation again. So near
+`limit.tokens` the board starts the agent afresh, with an empty conversation, instead of letting it run into the limit.
+
+- **When**: the task has used 85% of `limit.tokens` and either its agent is at work on a turn the board gave it (the
+  board counts every 15 seconds while it works), or a review failed and its findings would go back to the agent. A turn
+  of yours (a reply, words typed in its terminal, a message it has not taken yet, a chat with it while its work is
+  reviewed) is not cut short: your words are in no note. It runs to its end, and stops there at the limit as before.
+  Neither is a turn whose end was already reported.
+- **What**: the agent is stopped, and the same program starts again in the same pane, worktree and branch, with a new
+  conversation. Nothing is committed, pushed or thrown away.
+- **The note** it is given: the task as it was given, that it is a fresh session (the first of at most 2) and why, the
+  worktree and branch, its commits on the branch, the files changed and not committed, where it stood in the turn it
+  was stopped in (all it wrote in that turn and its last plan or to-do list, read from its saved conversation: Claude
+  Code, Codex and pi; for another program its last message; past 40,000 characters the oldest of its words are left
+  out, and the note says how many and where its whole conversation is), its last message before, and the open
+  findings. Nothing of its screen goes in it. The note is kept beside the task, `handover-<n>.md` in its folder.
+- **Only its own agent**: the processes stopped are those read while the pane's terminal is the one its agent was seen
+  in, and only while the agent's own program leads what is in front: by its name or the program it runs (`claude`),
+  or a shell or script runner running a file of that name (`node …/codex`, or `bash …/codex` for a wrapper script
+  that does not `exec` it). A word elsewhere on a command line does not count. A command of yours in front of an agent
+  stopped with Ctrl-Z is left alone, whatever its arguments, and so is anything that runs while herdr shows no agent
+  there. When the board cannot tell its agent is what runs in front, it starts no fresh session: the turn runs on and
+  stops at the limit as before. When another terminal has the pane's id, nothing is stopped and nothing happens.
+  Every one of them must have ended before anything new starts; one that does not end fails the task (`Could not stop the agent for a fresh
+  session`). The start looks again before each step that types or starts something in the pane, and the note goes only
+  to an agent herdr shows in that same terminal: when the pane has become another terminal's meanwhile, nothing is
+  typed there and the task fails with its old conversation back.
+- **What is left**: herdr addresses a pane only by its id (no request takes a terminal). The herdr this board is used
+  with does not give a closed pane's id to another pane: pane numbers in a workspace only go up, and are kept across a
+  restart. Two ways remain for an id to name another terminal: herdr restarted and restored the pane with a new
+  terminal, or, after a restart, a new workspace took the number of one closed before it (workspace numbers are not
+  kept across a restart). The board's look at the terminal catches both, except in the time of one call to herdr
+  between that look and the step. Every other start in the same pane (a retry, a fallback agent) has the same gap.
+  Closing it needs herdr to refuse a step when the pane's terminal is not the one named.
+- **Past `limit.total`**: the stopped agent's conversation is read to its end before the fresh session starts. When
+  what it wrote last took the task past `limit.total`, no fresh session is started: the task stops at its total and
+  waits for you.
+- **The count**: `limit.tokens` counts again from zero for the new session; the tokens of the session that was stopped
+  all count, also what it wrote in its last seconds. `limit.total` never counts again: it counts every session
+  together, and unlike `limit.tokens` it is a hard cap. It is counted every 15 seconds while the agent works, and past
+  it the agent is stopped at once, mid-turn, its work kept: by ending its own processes (those read while its pane is
+  its terminal and herdr shows its agent there), not by a key its terminal may miss. The task is marked stopped only
+  once every one of them has ended; until then the next pass tries again. While herdr shows no agent there, nothing is
+  ended (what runs may be anything) and an agent that exited is stopped at the finish line. A reviewer is stopped at
+  the end of its review.
+- **How many**: at most `limit.handovers` (2 by default) since you last carried on after a limit. Then near the limit
+  nothing more happens: at the limit the task stops and waits for you under "needs you", as below, with the count in
+  its line (`stopped at 5m tokens after 2 fresh sessions`). Your word (a reply, "continue", "take it as it is") gives
+  it its fresh sessions once more; the agent seen at work again alone does not. `limit.handovers 0` turns them off.
+- **If the fresh session cannot be started** after the agent was stopped, the task fails and says so (`Could not start a
+  fresh session`), with its old conversation back: retry starts the agent in it again.
+- **What it may cost**: at most `limit.handovers` + 1 times `limit.tokens`, plus what one turn passes it by, unless
+  `limit.total` is lower. Set `limit.total` when you want one number for the whole task. A board that set
+  `limit.tokens` as its cap per task before fresh sessions existed may now spend up to three times that: set
+  `limit.handovers 0` or a `limit.total` to keep the old cap. The tokens of a request cut off by the stop are billed by
+  the provider but never written down, so they are not counted.
+- **Not for**: a task done several times at once, a planner, a chat, a parked task, or a program whose tokens cannot
+  be counted. Those stop at their limit as before. Nor for the reviewer: a review is one conversation of its own.
+- **What is lost**: what the stopped agent had in mind and had not written down. Its changes stay in the worktree.
+
+**A fresh session is not a way to give an agent a bigger task.** Split a big task into small ones from the start, as
+before: each small task has its own review, and its agent knows all of it. A fresh session knows only its note and what
+is in the worktree, reads the code again, and pays for that. It is a safety net for a task that turned out bigger than
+it looked, not a plan.
+
 ## Carrying on
 
 | You want | Do |
@@ -79,7 +150,11 @@ Stopping the task yourself (`Ctrl+X`, `herdr-projects stop <id>`) takes the limi
 - **The row** says it from four fifths on, before what the agent is doing: `1h40m of its 2h · Running the tests`.
 - **A stopped task** has a part of its own, "Stopped at a limit": what stopped it, what it had used, and the three ways
   on.
-- **`details <id>`** has a `limits` entry: each limit, what has been used against it, and the stop if there was one.
+- **A fresh session** says so on the row while the new one starts: `a fresh session of claude took over: near its 5m
+  token limit, with 4.3m used`. The task panel lists it under "Took over".
+- **`details <id>`** has a `limits` entry: each limit, what has been used against it (`total` too), the fresh sessions
+  made and the most there may be (`freshSessions: { made, most }`), and the stop if there was one. Each fresh session
+  is in its `handovers` too, with `kind: "session"`, why, the tokens it was started at, the limit, and its note.
   **`show <id>`** lists both settings with where each value came from.
 
 The web Board shows the same panel and rows, with "Send back" and "Yes" as buttons for continue and as it is. Its
@@ -140,16 +215,17 @@ Choose the count with that in mind (`show <id>` and the task panel say what a ta
 - **[A plan first](plan.md)**: tokens are counted per conversation file and added up on the task, so a planner's
   conversation is one more file. A run is whatever agent is at work in the task's current stage.
 - **[The fallback agent](fallback.md)**: a stop at a limit is the board's ordinary stop with a mark on it (`limitStop`).
-  A task stopped at its limit is not handed over: it waits for you.
+  A task stopped at its limit is not handed over to another agent: it waits for you. A fresh session near the limit is
+  the same agent again, and is a hand-over of its own kind.
 
 These settings come from the research of task herdr-projects/154.
 
 ## Where it is
 
 - `crates/flow/src/limits/`: `run.rs` (the light part: a run and what counts), `spent.rs` (counting), `reached.rs` (the
-  stop), `tick.rs` (the pass that looks), `shown.rs` (what is shown);
+  stop), `tick.rs` (the pass that looks), `shown.rs` (what is shown), `fresh.rs` (a fresh session near the limit);
 - `crates/flow/src/actions/limits.rs`: continue, and as it is;
 - `crates/core/src/agents/read_tokens.rs`: one counter per program;
 - the token limit is checked at the end of a turn in `crates/flow/src/finish/turn_ended.rs` and
   `crates/flow/src/finish/pipeline.rs`, and before anything merges by itself in `crates/flow/src/finish/auto_merge.rs`;
-- tests: `tests/limits.rs`, `tests/limits_more.rs`, `tests/limits_tokens.rs`.
+- tests: `tests/limits.rs`, `tests/limits/fresh.rs`, `tests/limits_more.rs`, `tests/limits_tokens.rs`.

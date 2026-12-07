@@ -148,7 +148,9 @@ writes cannot switch a hand-over on or off ([settings](settings.md)).
   agent after another, only on failure, and costs nothing when all goes well; attempts are side by side, always.
 - **[Limits on time and tokens](limits.md).** A task stopped at its limit is **not** handed over. The limit is your cap
   on what the task may cost, a token limit counts all its agents together, and another agent would only go on spending.
-  It waits for you, as that page says.
+  It waits for you, as that page says. Near `limit.tokens` the board may start the same agent afresh, with a new
+  conversation (`limit.handovers`, [a fresh session near the limit](limits.md#a-fresh-session-near-the-limit)): that is
+  no fallback agent, and the list is not gone through for it.
 
 ## For contributors
 

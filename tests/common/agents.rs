@@ -13,12 +13,21 @@ use sw::json::*;
 pub fn agent(f: &F, verb: &str, arg2: &str, argv: &[String], flag: &dyn Fn(&str) -> Option<String>) -> Out {
     let mut st = f.st.borrow_mut();
     match verb {
+        // `swapOnList`: { pane, terminal }: another terminal takes that pane's id over as the agents are listed, once,
+        // after a process was ended
+        "list" if st.at("swapOnList").is_object() && !st.arr("killed").is_empty() => {
+            let s = st.as_object_mut().unwrap().remove("swapOnList").unwrap();
+            for p in st["panes"].as_array_mut().unwrap() { if p.s("pane_id") == s.s("pane") { p["terminal_id"] = s.at("terminal").clone(); } }
+            let a: Vec<Value> = st.arr("panes").iter().filter(|p| p.at("agent").is_object()).map(F::agent_out).collect(); return ok(json!({ "type": "agent_list", "agents": a }));
+        }
         "list" => { let a: Vec<Value> = st.arr("panes").iter().filter(|p| p.at("agent").is_object()).map(F::agent_out).collect(); return ok(json!({ "type": "agent_list", "agents": a })); }
         "start" => {
             let Some(pi) = flag("--pane").and_then(|id| st.arr("panes").iter().position(|p| p.s("pane_id") == id)) else { return fail("pane_not_found", "pane not found") };
             // A pane where an agent runs, and `noShell`: that many starts find the pane's shell still starting. herdr sees
             // no shell in it either way and types nothing (herdr 0.9.5).
             let busy = format!("agent target pane {} is not an available shell", st["panes"][pi].s("pane_id"));
+            // `swapOnStart`: the agent herdr shows in that pane from this start on is in that terminal
+            if let Some(term) = st.as_object_mut().unwrap().remove("swapOnStart") { st["panes"][pi]["agentTerm"] = term; }
             if st["panes"][pi].at("agent").is_object() { return fail("agent_pane_busy", &busy); }
             if st.i("noShell") > 0 { st["noShell"] = json!(st.i("noShell") - 1); return fail("agent_pane_busy", &busy); }
             let kind = flag("--kind").unwrap_or_default();

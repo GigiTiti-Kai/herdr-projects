@@ -97,6 +97,24 @@ impl Herdr {
         let shell = i.i("shell_pid");
         Some(i.arr("foreground_processes").iter().map(|p| p.i("pid")).filter(|p| *p > 1 && *p != shell).collect())
     }
+    /// The pane's foreground but its shell: (whether the leader of its group is the program `program`, their pids). The
+    /// leader is it when its name or the program it runs is `program` (`claude`, `/usr/bin/claude`), or a shell or script
+    /// runner runs a file of that name (`node …/codex`, `bash …/codex`: a wrapper that does not `exec`); a word elsewhere
+    /// on its command line is not. None when herdr does not say.
+    pub fn front_of(&self, id: &str, program: &str) -> Option<(bool, Vec<i64>)> {
+        let i = self.process_info(id)?;
+        let (shell, lead) = (i.i("shell_pid"), i.i("foreground_process_group_id"));
+        let front: Vec<&Value> = i.arr("foreground_processes").iter().filter(|p| p.i("pid") > 1 && p.i("pid") != shell).collect();
+        let base = |v: &Value| v.as_str().map(|s| s.rsplit('/').next().unwrap_or(s).to_string()).unwrap_or_default();
+        let runs = |p: &Value| {
+            let argv = p.arr("argv");
+            let first = argv.first().map(base).unwrap_or_default();
+            let runner = crate::agents::codex_hooks::command::SHELLS.iter().chain(&crate::agents::codex_hooks::command::SCRIPTS).any(|r| *r == first);
+            p.s("name") == program || first == program || (runner && argv.get(1).map(base).as_deref() == Some(program))
+        };
+        let it = front.iter().any(|p| p.i("pid") == lead && runs(p));
+        Some((it, front.iter().map(|p| p.i("pid")).collect()))
+    }
     /// Have these processes ended: none of them in the pane's foreground any more, and none alive on this machine (a
     /// test's herdr answers for the first only). Herdr not saying is not ended.
     pub fn pids_gone(&self, id: &str, pids: &[i64]) -> bool {
@@ -128,6 +146,20 @@ impl Herdr {
             while crate::clock::now() < until && !gone() { std::thread::sleep(std::time::Duration::from_millis(200)); }
         }
         gone()
+    }
+    /// End these processes, read from the pane's foreground before (`front_pids`) by a caller that checked whose they
+    /// are, and no others: what runs in the pane now is not read again, so a terminal that took over its id meanwhile
+    /// is never touched. True once every one of them has ended (herdr no longer seeing an agent there is not enough: a
+    /// process of it may still run).
+    pub fn pids_quit(&self, id: &str, pids: &[i64], wait_ms: i64) -> bool {
+        let gone = || self.pids_gone(id, pids);
+        for sig in [libc::SIGTERM, libc::SIGKILL] {
+            if pids.is_empty() || gone() { break; }
+            for pid in pids { match super::cli::fake() { Some(f) => f.kill(*pid), None => unsafe { libc::kill(*pid as i32, sig); } } }
+            let until = crate::clock::now() + wait_ms / 2;
+            while crate::clock::now() < until && !gone() { std::thread::sleep(std::time::Duration::from_millis(200)); }
+        }
+        !pids.is_empty() && gone()
     }
     pub fn pane_read(&self, id: &str, source: &str, lines: Option<i64>) -> HRes<String> {
         let mut a = args(&["pane", "read", id, "--source", source]);

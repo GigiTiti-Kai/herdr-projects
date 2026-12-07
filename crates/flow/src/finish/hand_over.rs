@@ -32,9 +32,11 @@ fn done_so_far(t: &Task) -> String {
     let tree = cwd_of(t);
     let base = if t.b("baseSha") { t.t("baseSha") } else if t.b("from") { t.t("from") } else { "HEAD".into() };
     let commits: Vec<String> = git_out(&tree, &["log", "--oneline", "--no-decorate", "-20", &format!("{base}..HEAD")]).unwrap_or_default().lines().filter(|l| !l.is_empty()).map(String::from).collect();
-    let loose = flow::git::dirty(&tree).lines().filter(|l| !l.is_empty()).count();
+    let dirty = flow::git::dirty(&tree);
+    let files: Vec<&str> = dirty.lines().filter(|l| !l.is_empty()).collect();
+    let loose = files.len();
     [if commits.is_empty() { "It committed nothing on this branch yet.".to_string() } else { format!("Its commits on this branch so far, newest first:\n{}", commits.iter().map(|c| format!("- {c}")).collect::<Vec<_>>().join("\n")) },
-        if loose > 0 { format!("{loose} file{} changes that are not committed yet.", if loose == 1 { " has" } else { "s have" }) } else { String::new() }]
+        if loose > 0 { format!("{loose} file{} changes that are not committed yet:\n{}", if loose == 1 { " has" } else { "s have" }, files.iter().take(20).map(|f| format!("- {}", f.trim())).collect::<Vec<_>>().join("\n")) } else { String::new() }]
         .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n")
 }
 /// The findings that are still open: the last review's, when it failed the gate and the work has not passed one since.
@@ -45,10 +47,15 @@ fn open_findings(t: &Task) -> String {
 /// All the next agent is given: the task as a first agent gets it, then that it takes over, from whom and why, what was
 /// done, the last words of the one before it, and what is open.
 pub fn handover_prompt(t: &Task, from: &str, why: &str, findings: &str) -> String {
-    let place = if t.b("worktree") { format!("in the same folder, on the same branch ({})", t.s("branch")) } else { "in the same folder".into() };
+    took_over_prompt(t, &format!("You are taking this task over from another agent ({from}), which could not go on: {why}."), findings, "")
+}
+/// The same with its own first words (`who`), and `stood`: where the one before it stood in the turn it was stopped in.
+pub fn took_over_prompt(t: &Task, who: &str, findings: &str, stood: &str) -> String {
+    let place = if t.b("worktree") { format!("in the same folder ({}), on the same branch ({})", t.s("worktree"), t.s("branch")) } else { "in the same folder".into() };
     [first_prompt(t),
-        format!("You are taking this task over from another agent ({from}), which could not go on: {why}. You work {place}: everything it did is there. Look at it first{} and carry on from where it stands. Do not start over, and do not undo its work without a reason.", if t.b("worktree") { " (git log, git status, git diff)" } else { "" }),
+        format!("{who} You work {place}: everything it did is there. Look at it first{} and carry on from where it stands. Do not start over, and do not undo its work without a reason.", if t.b("worktree") { " (git log, git status, git diff)" } else { "" }),
         done_so_far(t),
+        stood.to_string(),
         if t.b("said") { format!("Its last message was:\n{}", t.s("said")) } else { String::new() },
         if findings.is_empty() { open_findings(t) } else { findings.to_string() },
         "Finish the task as its rules say.".into(),

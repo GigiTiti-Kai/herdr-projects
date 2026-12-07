@@ -34,7 +34,7 @@ fn n_prompts(w: &World, id: &str) -> usize { prompts(w, task(id).at("link").s("p
 fn findings_do_not_go_back_and_ready_work_does_not_merge_until_the_limit_is_higher() {
     let w = world_with(Opts { repo: true, settings: json!({ "merge.by": "itself", "reviewer.agent": "claude" }), ..Default::default() });
     let bad = json!([{ "severity": "major", "subject": "Wrong", "where": "f.txt", "proof": "ran it" }]);
-    let id = at_work(&w, json!({ "limit.tokens": "350k" }), vec![review("claude-review-60k-made", bad), review("claude-review-60k-again-made", json!([]))]);
+    let id = at_work(&w, json!({ "limit.tokens": "350k", "limit.handovers": 0 }), vec![review("claude-review-60k-made", bad), review("claude-review-60k-again-made", json!([]))]);
     let file = w.base.join("conversation.jsonl");
     let ends = |tokens: i64, body: &str| { std::fs::write(Path::new(task(&id).s("worktree")).join("f.txt"), body).unwrap(); let at = sw::clock::now(); prompt(&file, at - 1000); reply(&file, at, tokens); pane(&w, &id, "done"); reported(&id, &file); };
     // The agent's turn ends under the limit, so its work is checked and reviewed. The reviewer's tokens are the

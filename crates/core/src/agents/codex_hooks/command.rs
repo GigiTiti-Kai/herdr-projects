@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 /// Shells: `-c` gives them a command, a file their script; no other option is taken.
-const SHELLS: [&str; 4] = ["sh", "bash", "zsh", "dash"];
+pub const SHELLS: [&str; 4] = ["sh", "bash", "zsh", "dash"];
 /// Programs that run a script file given first, with no option before it. Only `node` also takes code (`-e`).
-const SCRIPTS: [&str; 7] = ["node", "python", "python3", "ruby", "perl", "deno", "bun"];
+pub const SCRIPTS: [&str; 7] = ["node", "python", "python3", "ruby", "perl", "deno", "bun"];
 static LATER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`|\$\(|\$\{?[A-Za-z_]").unwrap());
 /// The one shape of code given to `node -e` that is read: a plugin starting a file of its own (Ponytail's hooks).
 static PLUGIN_START: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*require\(\s*require\(\s*'path'\s*\)\.join\(\s*process\.env\.CLAUDE_PLUGIN_ROOT(?:\.split\(String\.fromCharCode\(92\)\)\.join\('/'\))?\s*,\s*'([\w./-]+\.[cm]?js)'\s*\)\s*\)\s*;?\s*$").unwrap());

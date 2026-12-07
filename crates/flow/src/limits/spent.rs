@@ -50,6 +50,13 @@ pub fn counted(t: &Task, role: &str) -> Option<Obj> {
     rest.put("total", total);
     Some(rest)
 }
+/// Write a role's conversation down as owed, to be read on the next count: it is about to be no longer the task's.
+pub fn owe(t: &mut Task, role: &str) {
+    let Some(e) = known(t, role) else { return };
+    if !can_count(e.s("kind")) || t.at("spent").arr("owed").iter().any(|o| same(o, &e)) { return; }
+    let mut owed = t.at("spent").arr("owed").to_vec(); owed.push(e);
+    t.obj_mut("spent").put("owed", owed);
+}
 /// Count a role's conversation onto its task. Returns the task as it now is. While no limit is said, the conversation
 /// is only written down as owed.
 pub fn count(id: &str, role: &str, wait_ms: i64) -> Option<Task> {
