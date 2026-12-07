@@ -139,9 +139,10 @@ pub fn landed(t: &Task, tree: &str) -> Option<(String, String, String)> {
     let own = format!("refs/heads/{}", t.s("branch"));
     let refs = git_out(tree, &["for-each-ref", "--format=%(refname) %(objectname)", &own]).ok()?;
     let tip = refs.lines().find_map(|l| l.strip_prefix(&format!("{own} "))).unwrap_or("").to_string();
-    // HEAD read again last: a commit made while main was looked at is not on it.
+    let landed = on(&head) && (tip.is_empty() || on(&tip));
+    // HEAD read again after every look at main: a commit made meanwhile is not on it.
     let still = git_out(tree, &["rev-parse", "--verify", "-q", "HEAD^{commit}"]).ok()?;
-    (still == head && on(&head) && (tip.is_empty() || on(&tip))).then_some((target, tip, head))
+    (landed && still == head).then_some((target, tip, head))
 }
 /// What a sync found: current, merged, conflict, skip or error (and clean, for a test merge), with what it looked at.
 #[derive(Clone, Debug, Default)]

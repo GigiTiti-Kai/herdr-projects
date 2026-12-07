@@ -1,6 +1,6 @@
 //! Work merged outside the board (finish/landed.rs): a worktree left detached by a merge of the agent's own (`/land`,
-//! FLS-111, FLS-112) is done when main, fetched and named by the remote, holds it and the task's branch. Its clean-up
-//! leaves its worktree (and its branch) for you. Work not on main, or a main that cannot
+//! FLS-111, FLS-112) is done when main, fetched and named by the remote, holds it and the task's branch. It is cleaned up
+//! as a merged pull request is, and a worktree whose HEAD moved since is kept. Work not on main, or a main that cannot
 //! be fetched, stays on the wrong branch.
 use crate::common;
 use common::*;
@@ -20,17 +20,18 @@ pub(super) fn landed_itself(then: Value) -> Value {
 fn has_branch(w: &World, b: &str) -> bool { git(&w.root, &["for-each-ref", "--format=%(refname)", "refs/heads"]).lines().any(|r| r == format!("refs/heads/{b}")) }
 /// Failed as before, with its worktree and branch left as they were.
 pub(super) fn wrong_branch(t: &Obj) { assert_eq!(t.s("stage"), "failed", "{}", t.s("msg")); assert_eq!(t.at("failure").s("title"), "Task is on the wrong branch"); assert!(!t.b("prMerged")); assert!(Path::new(t.s("worktree")).exists()); }
-/// Done as merged, its worktree left for you: git removes one only after a look at it, and a commit made in between
-/// would go with it.
+/// Done as merged and cleaned up as a merged pull request is: worktree and branch gone.
 pub(super) fn merged_outside(w: &World, id: &str) -> Obj {
     let t = done_as_merged(w, id);
-    assert!(Path::new(t.s("worktree")).exists() && t.s("msg").contains("merged outside the board: left for you to remove"), "{}", t.s("msg"));
+    assert_eq!(git(&w.root, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1, "only your checkout is left: {}", t.s("msg"));
+    assert!(t.at("worktree").is_null() && !t.b("kept") && !has_branch(w, t.s("branch")), "cleaned up: {}", t.s("msg"));
     t
 }
-/// The same, and its teardown never ran: nothing was committed in it.
+/// Done as merged, its worktree kept with the commit its teardown made: it is not what was seen on main.
 fn kept_late(w: &World, id: &str) {
-    let t = merged_outside(w, id);
-    assert_ne!(git(Path::new(t.s("worktree")), &["log", "-1", "--format=%s"]), "late");
+    let t = done_as_merged(w, id);
+    assert!(Path::new(t.s("worktree")).exists() && t.s("msg").contains("new work arrived during clean-up"), "{}", t.s("msg"));
+    assert_eq!(git(Path::new(t.s("worktree")), &["log", "-1", "--format=%s"]), "late");
 }
 fn done_as_merged(w: &World, id: &str) -> Obj {
     let t = settle(id);
@@ -52,7 +53,7 @@ fn work_merged_outside_the_board_that_left_its_worktree_detached_is_done_not_on_
 }
 
 #[test]
-fn work_merged_outside_the_board_on_another_branch_keeps_that_worktree() {
+fn work_merged_outside_the_board_on_another_branch_is_cleaned_up_with_its_branch() {
     let w = pr_world();
     w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"], ["checkout", "-q", "-b", "other"]]))] }));
     let id = w.add("Branch kept");
@@ -62,7 +63,7 @@ fn work_merged_outside_the_board_on_another_branch_keeps_that_worktree() {
 
 #[test]
 fn a_teardown_that_commits_on_the_detached_head_loses_nothing() {
-    // the worktree is left before its teardown runs: nothing it would commit can be lost
+    // the teardown's commit is not what was seen on main: the worktree that holds it stays
     let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never", "workspace.teardown": "touch late.txt && git add late.txt && git -c user.email=a@t -c user.name=a commit -qm late" }), ..Default::default() });
     w.script(json!({ "worker": [landed_itself(json!([]))] }));
     let id = w.add("Late commit");
