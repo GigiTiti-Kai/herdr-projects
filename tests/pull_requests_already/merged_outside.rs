@@ -1,6 +1,6 @@
 //! Work merged outside the board (finish/landed.rs): a worktree left detached by a merge of the agent's own (`/land`,
-//! FLS-111, FLS-112) is done when main, fetched and named by the remote, holds it and the task's branch. It is cleaned up
-//! as a merged pull request is (housekeeping/prs.rs), and a branch that moved since is kept. Work not on main, or a main that cannot
+//! FLS-111, FLS-112) is done when main, fetched and named by the remote, holds it and the task's branch. Its clean-up
+//! leaves its worktree (and its branch) for you. Work not on main, or a main that cannot
 //! be fetched, stays on the wrong branch.
 use crate::common;
 use common::*;
@@ -20,18 +20,17 @@ pub(super) fn landed_itself(then: Value) -> Value {
 fn has_branch(w: &World, b: &str) -> bool { git(&w.root, &["for-each-ref", "--format=%(refname)", "refs/heads"]).lines().any(|r| r == format!("refs/heads/{b}")) }
 /// Failed as before, with its worktree and branch left as they were.
 pub(super) fn wrong_branch(t: &Obj) { assert_eq!(t.s("stage"), "failed", "{}", t.s("msg")); assert_eq!(t.at("failure").s("title"), "Task is on the wrong branch"); assert!(!t.b("prMerged")); assert!(Path::new(t.s("worktree")).exists()); }
-/// Done as merged and cleaned up as a merged pull request is: worktree and branch gone.
+/// Done as merged, its worktree left for you: git removes one only after a look at it, and a commit made in between
+/// would go with it.
 pub(super) fn merged_outside(w: &World, id: &str) -> Obj {
     let t = done_as_merged(w, id);
-    assert_eq!(git(&w.root, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1, "only your checkout is left: {}", t.s("msg"));
-    assert!(t.at("worktree").is_null() && !t.b("kept") && !has_branch(w, t.s("branch")), "cleaned up: {}", t.s("msg"));
+    assert!(Path::new(t.s("worktree")).exists() && t.s("msg").contains("merged outside the board: left for you to remove"), "{}", t.s("msg"));
     t
 }
-/// Done as merged, its worktree kept with the commit its teardown made: it is not what was seen on main.
+/// The same, and its teardown never ran: nothing was committed in it.
 fn kept_late(w: &World, id: &str) {
-    let t = done_as_merged(w, id);
-    assert!(Path::new(t.s("worktree")).exists() && t.s("msg").contains("new work arrived during clean-up"), "{}", t.s("msg"));
-    assert_eq!(git(Path::new(t.s("worktree")), &["log", "-1", "--format=%s"]), "late");
+    let t = merged_outside(w, id);
+    assert_ne!(git(Path::new(t.s("worktree")), &["log", "-1", "--format=%s"]), "late");
 }
 fn done_as_merged(w: &World, id: &str) -> Obj {
     let t = settle(id);
@@ -63,7 +62,7 @@ fn work_merged_outside_the_board_on_another_branch_keeps_that_worktree() {
 
 #[test]
 fn a_teardown_that_commits_on_the_detached_head_loses_nothing() {
-    // the teardown's commit, on no branch, is not what was seen on main: the worktree that holds it stays
+    // the worktree is left before its teardown runs: nothing it would commit can be lost
     let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never", "workspace.teardown": "touch late.txt && git add late.txt && git -c user.email=a@t -c user.name=a commit -qm late" }), ..Default::default() });
     w.script(json!({ "worker": [landed_itself(json!([]))] }));
     let id = w.add("Late commit");
@@ -121,40 +120,6 @@ fn a_tasks_branch_that_moves_on_right_after_it_was_seen_on_main_is_kept() {
     sw::runner::release(&id, false);
     assert_eq!(task(&id).s("stage"), "done");
     assert_eq!(git(&w.root, &["rev-parse", &format!("refs/heads/{b}")]), late, "the branch with the new commit is kept");
-}
-
-#[test]
-fn while_its_head_is_locked_for_removal_no_commit_lands_on_the_worktree() {
-    let w = pr_world();
-    w.script(json!({ "worker": [{ "note": "Which one?" }] }));
-    let id = w.add("Locked");
-    delegate(&id);
-    let t = settle(&id);
-    let wt = Path::new(t.s("worktree"));
-    git(wt, &["checkout", "-q", "--detach"]);
-    let commit = || std::process::Command::new("git").current_dir(wt).args(["-c", "user.email=a@t", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "late"]).status().unwrap().success();
-    let held = sw::land::head_lock::hold(wt).expect("taken");
-    assert!(sw::land::head_lock::hold(wt).is_none(), "one holder");
-    assert!(!commit(), "git cannot move HEAD meanwhile");
-    drop(held);
-    assert!(commit(), "and can once it is let go");
-}
-
-#[test]
-fn a_repo_whose_refs_are_no_files_takes_no_head_lock_so_its_worktree_is_kept() {
-    // reftable: git does not take HEAD.lock to move HEAD, so a lock file would hold nothing back
-    let w = pr_world();
-    w.script(json!({ "worker": [{ "note": "Which one?" }] }));
-    let id = w.add("Reftable");
-    delegate(&id);
-    let t = settle(&id);
-    // as a reftable repo says so to git: a git that reads it says "reftable", one before 2.45 refuses the repo
-    git(&w.root, &["config", "core.repositoryformatversion", "1"]); git(&w.root, &["config", "extensions.refStorage", "reftable"]);
-    let held = sw::land::head_lock::hold(Path::new(t.s("worktree")));
-    let config = w.root.join(".git").join("config");
-    let text = std::fs::read_to_string(&config).unwrap().replace("\trefStorage = reftable\n", "").replace("repositoryformatversion = 1", "repositoryformatversion = 0");
-    std::fs::write(&config, text).unwrap();
-    assert!(held.is_none());
 }
 
 #[test]

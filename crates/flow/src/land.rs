@@ -11,7 +11,6 @@ pub mod closes;
 pub mod closeout;
 pub mod direct;
 pub mod expected;
-pub mod head_lock;
 pub mod in_use;
 pub mod input_box;
 pub mod park;
