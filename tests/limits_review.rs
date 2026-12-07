@@ -17,6 +17,9 @@ fn pane(w: &World, id: &str, status: &str) {
     on_pane(w, &p);
 }
 fn reported(id: &str, file: &Path) { sw::turn::turn_ended(id, "agent", "tok", 0, &[json!({ "session_id": "s1", "transcript_path": file.display().to_string() }).to_string()]); }
+/// When the agent's reply is written: now, or just after its turn began and after the turn the board took last,
+/// whichever is later, as a real reply always is, also when the wall clock stepped back since.
+fn reply_at(id: &str) -> i64 { let t = task(id); sw::clock::now().max(t.i("armedAt") + 1).max(t.at("handled").i("pos") + 1) }
 fn tick(w: &World, now: i64) { let c = |id: &str| { let _ = sw::actions::limits::carry_on(id, true); }; sw::limits::tick::limits_tick(&sw::flow::live::board_for(&w.socket), now, Some(&c)); }
 /// A reviewer's turn: the review ends having used the tokens of its recorded ending, with these findings.
 fn review(fixture: &str, findings: Value) -> Value { json!({ "verdict": { "meets": true, "text": "Looked at it.", "findings": findings }, "ends": fixture }) }
@@ -36,7 +39,7 @@ fn findings_do_not_go_back_and_ready_work_does_not_merge_until_the_limit_is_high
     let bad = json!([{ "severity": "major", "subject": "Wrong", "where": "f.txt", "proof": "ran it" }]);
     let id = at_work(&w, json!({ "limit.tokens": "350k", "limit.handovers": 0 }), vec![review("claude-review-60k-made", bad), review("claude-review-60k-again-made", json!([]))]);
     let file = w.base.join("conversation.jsonl");
-    let ends = |tokens: i64, body: &str| { std::fs::write(Path::new(task(&id).s("worktree")).join("f.txt"), body).unwrap(); let at = sw::clock::now(); prompt(&file, at - 1000); reply(&file, at, tokens); pane(&w, &id, "done"); reported(&id, &file); };
+    let ends = |tokens: i64, body: &str| { std::fs::write(Path::new(task(&id).s("worktree")).join("f.txt"), body).unwrap(); let at = reply_at(&id); prompt(&file, at - 1000); reply(&file, at, tokens); pane(&w, &id, "done"); reported(&id, &file); };
     // The agent's turn ends under the limit, so its work is checked and reviewed. The reviewer's tokens are the
     // task's too, and take it over: the findings wait with the task instead of going back by themselves.
     ends(300000, "v1\n");
@@ -79,7 +82,7 @@ fn reviewed_work_with_nothing_to_land_stops_at_the_limit_too_and_carrying_on_end
     let w = world_with(Opts { repo: true, settings: json!({ "merge.by": "itself", "reviewer.agent": "claude" }), ..Default::default() });
     let plain = at_work(&w, json!({ "limit.tokens": "1k", "review.when": "always" }), vec![review("claude-review-1510-made", json!([]))]);
     let said = w.base.join("plain.jsonl");
-    let now = sw::clock::now();
+    let now = reply_at(&plain);
     prompt(&said, now - 1000); reply(&said, now, 500); pane(&w, &plain, "done"); reported(&plain, &said);
     let r = settle(&plain);
     assert_eq!((r.t("stage"), r.t("msg"), r.at("limitStop").at("ready").clone(), r.at("spent").f("total"), sw::notify::event_of(&r)), ("stopped".into(), "stopped at 1k tokens".into(), json!(true), 2010.0, "needs you"), "{} {}", r.at("failure"), r.s("msg"));

@@ -1,5 +1,6 @@
 //! Where an agent writes for the board: the task's own folder in the board's data folder, never the folder it works
-//! in; the old place is still read for agents started with the old rule; a cleaned-up task leaves no note behind.
+//! in; the old place is still read for agents started with the old rule; a cleaned-up task leaves no note behind;
+//! the fake agent's note is later than its turn's start also when the wall clock steps back.
 use crate::common;
 use common::*;
 use serde_json::json;
@@ -8,11 +9,13 @@ use sw::flow::task::{note_file, note_stat, old_note_file, review_dir, OLD_RULE_D
 use sw::json::*;
 use sw::store::files::dir_of;
 
-fn write(file: &Path, text: &str, ahead: u64) {
+/// A file of the task written now, stamped `ahead` ms after now or after its turn began, whichever is later: as an
+/// agent's note always is, also when the wall clock stepped back since the turn began.
+fn write(file: &Path, text: &str, t: &Obj, ahead: i64) {
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(file, text).unwrap();
-    let at = std::time::SystemTime::now() + std::time::Duration::from_millis(ahead);
-    std::fs::File::options().write(true).open(file).unwrap().set_modified(at).unwrap();
+    let at = sw::clock::now().max(task(t.s("id")).i("armedAt")) + ahead;
+    std::fs::File::options().write(true).open(file).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_millis(at as u64)).unwrap();
 }
 fn end_turn(w: &World, t: &Obj) {
     let pane = t.at("link").t("pane");
@@ -50,12 +53,12 @@ fn the_closing_note_and_the_review_s_files_are_in_the_task_s_own_folder_the_fold
     // a task this version started is never looked for in the folder it works in
     let old = w.root.join(OLD_RULE_DIR);
     let evidence = old.join(format!("review-{}", t.t("n"))).join("evidence.txt");
-    write(&old_note_file(&t), "Left by something else.", 50); write(&evidence, "kept", 50);
+    write(&old_note_file(&t), "Left by something else.", &t, 50); write(&evidence, "kept", &t, 50);
     assert!(note_stat(&t).is_none());
     let mut older = t.clone(); older.remove("ownNote");
     assert_eq!(note_stat(&older).unwrap().1, "Left by something else.");
     // cleaned up: its own note is gone, and nothing was removed from that folder, whatever the files are called
-    write(&note_file(&t), "Done here.", 50);
+    write(&note_file(&t), "Done here.", &t, 50);
     end_turn(&w, &t);
     let done = settle(t.s("id"));
     assert_eq!((done.s("stage"), done.s("msg")), ("done", "Done here."), "{}", done.at("failure"));
@@ -76,7 +79,7 @@ fn an_agent_started_with_the_old_rule_is_still_heard_its_note_in_the_folder_it_w
     let (a, b) = (working(&w, "First"), working(&w, "Second"));
     for t in [&a, &b] { sw::store::tasks::update(t.s("id"), |t| { t.del("ownNote"); Ok(sw::store::tasks::Change::Write) }).unwrap(); }
     let (a, b) = (task(a.s("id")), task(b.s("id")));
-    write(&old_note_file(&a), "Old place, first.", 50); write(&old.join("mine.txt"), "something of yours", 50);
+    write(&old_note_file(&a), "Old place, first.", &a, 50); write(&old.join("mine.txt"), "something of yours", &a, 50);
     end_turn(&w, &a);
     let t = settle(a.s("id"));
     assert_eq!((t.s("stage"), t.s("msg")), ("done", "Old place, first."), "{}", t.at("failure"));
@@ -85,10 +88,31 @@ fn an_agent_started_with_the_old_rule_is_still_heard_its_note_in_the_folder_it_w
     assert_eq!(ls(&old), vec!["mine.txt"]);
     // the newer note wins when both places have one, and an old folder that ends up empty goes
     std::fs::remove_file(old.join("mine.txt")).unwrap();
-    write(&old_note_file(&b), "Old place, second.", 50); write(&note_file(&b), "New place, second.", 500);
+    write(&old_note_file(&b), "Old place, second.", &b, 50); write(&note_file(&b), "New place, second.", &b, 500);
     end_turn(&w, &b);
     let t = settle(b.s("id"));
     assert_eq!((t.s("stage"), t.s("msg")), ("done", "New place, second."), "{}", t.at("failure"));
     assert!(!old.exists());
     assert!(!note_file(&t).exists());
+}
+
+#[test]
+fn the_fake_agent_s_note_is_later_than_its_turn_s_start_also_when_the_wall_clock_steps_back_meanwhile() {
+    let w = world_with(Opts { repo: false, ..Default::default() });
+    w.script(json!({ "worker": [{ "status": "working", "after": 0, "then": { "note": "Done here." } }] }));
+    let id = w.add("Clock steps back");
+    delegate(&id);
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "working", "{}", t.at("failure"));
+    // the wall clock is 3s behind the turn's start when the agent writes its note (as seen under load on WSL)
+    let armed = t.i("armedAt");
+    sw::clock::set(Some(armed - 3000));
+    w.go_on(&t);
+    flush();
+    sw::clock::set(None);
+    let (at, said) = note_stat(&task(&id)).unwrap();
+    assert!(at > armed as f64, "note at {at}, turn began at {armed}");
+    assert_eq!(said, "Done here.");
+    let done = settle(&id);
+    assert_eq!((done.s("stage"), done.s("msg")), ("done", "Done here."), "{}", done.at("failure"));
 }
