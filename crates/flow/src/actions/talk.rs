@@ -9,7 +9,7 @@ use crate::clock::now;
 use crate::err::{Error, Res};
 use crate::flow;
 use crate::json::*;
-use crate::limits::run::granted;
+use crate::limits::run::granted_by_you;
 use crate::runner::{runner_alive, spawn_runner};
 use crate::store::attempts::attempts_of;
 use crate::store::files::marker_alive;
@@ -97,8 +97,8 @@ fn cleaning_up(t: &Task) -> Res<()> {
 pub fn rearm(t: &mut Task, keep_intent: bool, live: bool, chat: bool) -> Res<()> {
     cleaning_up(t)?;
     if !chat { t.del("chat"); }
-    else if flow::chat::begin(t, "board", live && runner_alive(t)) == flow::chat::Began::During { granted(t); return Ok(()); }
-    granted(t); // stopped at a limit: your word gives it the limit once more
+    else if flow::chat::begin(t, "board", live && runner_alive(t)) == flow::chat::Began::During { granted_by_you(t); return Ok(()); }
+    granted_by_you(t); // stopped at a limit: your word gives it the limit once more
     for k in ["tidy", "waiting", "cutRetry"] { t.put(k, Value::Null); }
     fresh_list(t);
     if t.at("failure").s("stage") == "send" { t.put("failure", Value::Null); } // what you say now goes into the same box

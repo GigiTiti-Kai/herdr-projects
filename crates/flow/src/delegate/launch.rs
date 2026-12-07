@@ -79,11 +79,17 @@ pub fn start_agent(id: &str, g: &mut Guard, prompt: &str, resume: Option<&str>) 
     };
     // A command a line editor still holds from a start before (ble.sh's "-- MULTILINE --") is cleared first: the
     // export would be typed onto it, and C-j would run all of it.
+    // A fresh session's start (limits/fresh.rs): before each step that types or starts in the pane, the pane must still
+    // be its agent's terminal.
+    let ours = || crate::limits::fresh::still_ours(&api, &t, &pane);
+    ours()?;
     start_failed::tidy(&api, &pane, &start_failed::screen_of(&api, &pane));
+    ours()?;
     export("")?;
     let mut used: Vec<String> = vec![]; // the arguments it was started on: built once a try (OpenCode 2 makes a conversation)
     let mut start_with = |with_hook: bool| -> Res<()> {
         used = args(with_hook)?;
+        ours()?;
         // In a read-only mount while its plan waits (plan/sandbox.rs).
         match plan::sandbox::start_program(&api, &t, &name, &kind, &pane, &used, "writer") {
             Ok(()) => Ok(()),
@@ -96,8 +102,9 @@ pub fn start_agent(id: &str, g: &mut Guard, prompt: &str, resume: Option<&str>) 
         // A line editor held the start as one more line of the command before it (ble.sh, PRJ-23): the hook was not why.
         let held = crate::herdr::shell_ready::multiline(&screen);
         if (!hooked && !held) || e.msg.contains("canonical mode") { return Err(e); } // its shell was never at its prompt: tried again already
+        ours()?;
         start_failed::tidy(&api, &pane, &screen);
-        if held { export("r")?; } else { hooked = false; }
+        if held { ours()?; export("r")?; } else { hooked = false; }
         start_with(hooked)?;
     }
     // herdr calls the program ready before it has drawn anything; text typed that early loses its enter (submit.rs).
@@ -130,6 +137,7 @@ pub fn start_agent(id: &str, g: &mut Guard, prompt: &str, resume: Option<&str>) 
     let mut extra = Obj::new();
     if resume.is_none() { extra.put("first", true); }
     if blocked { queue_text(id, prompt, extra)?; hooks(); return Ok("queued"); }
+    ours()?;
     flow::send::deliver(&t, prompt, None, resume.is_none())
 }
 /// Which program works on the task is `worker.agent` as it reads when the agent starts, not when it was queued. Only

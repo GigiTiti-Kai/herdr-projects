@@ -42,6 +42,8 @@ impl Fake for FakeHerdr {
     fn kill(&self, pid: i64) {
         let mut st = self.st.borrow_mut();
         arr(&mut st, "killed").push(json!(pid));
+        // `onKill`: a line its program still writes to its conversation as it is ended, once
+        if let Some(k) = st.as_object_mut().unwrap().remove("onKill") { use std::io::Write; let _ = std::fs::OpenOptions::new().append(true).open(k.s("file")).and_then(|mut f| f.write_all(format!("{}\n", k.at("line")).as_bytes())); }
         for p in st["panes"].as_array_mut().unwrap() { if p.at("agent").i("pid") == pid { p["agent"] = Value::Null; } }
     }
     /// 2 and 3 run until they are ended
@@ -64,10 +66,12 @@ impl FakeHerdr {
         if p.b("display_agent") { o["display_agent"] = p.at("display_agent").clone(); }
         o
     }
+    /// `agentTerm`: herdr shows the pane's agent in that terminal (another's, that took the pane's id over).
     pub fn agent_out(p: &Value) -> Value {
         let a = p.at("agent");
         let mut o = json!({ "agent": a.at("kind"), "agent_status": a.at("status"), "name": a.at("name"), "pane_id": p.at("pane_id"), "workspace_id": p.at("workspace_id"), "tab_id": p.at("tab_id"), "terminal_id": p.at("terminal_id"), "cwd": p.at("cwd"), "foreground_cwd": p.at("cwd"), "state_change_seq": a.at("seq") });
         if p.b("display_agent") { o["display_agent"] = p.at("display_agent").clone(); }
+        if p.b("agentTerm") { o["terminal_id"] = p.at("agentTerm").clone(); }
         // As real herdr: no completion_seq while a turn is going, only once it has ended.
         if !a.at("completion").is_null() && a.s("status") != "working" { o["completion_seq"] = a.at("completion").clone(); }
         if a.b("session") { o["agent_session"] = json!({ "kind": "id", "value": a.at("session") }); }

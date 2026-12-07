@@ -35,7 +35,7 @@ fn put(id: &str, k: &str, v: Value) { sw::store::tasks::patch(id, |t| { t.put(k,
 #[test]
 fn limit_tokens_counted_when_a_turn_ends_stops_before_more_is_spent_and_your_word_gives_it_the_limit_once_more() {
     let w = world();
-    let id = at_work(&w, json!({ "limit.tokens": "500k" }));
+    let id = at_work(&w, json!({ "limit.tokens": "500k", "limit.handovers": 0 })); // no fresh session near it (limits/fresh.rs)
     std::fs::write(Path::new(task(&id).s("worktree")).join("f.txt"), "v1\n").unwrap();
     // while it runs the count is kept for the panel, and the row says it from near the limit on
     let file = w.base.join("conversation.jsonl");

@@ -2,7 +2,8 @@
 //! docs/fallback.md). What is kept on the task, who is next on the list, and the words: why it could not go on, and
 //! the one line the row, the task panel and the history say (`codex took over from claude: out of allowance until 17:00`).
 //!
-//! On the task: `handovers` (every hand-over, oldest first: { at, role, from, to, why }), `on` (the agent on it now,
+//! On the task: `handovers` (every hand-over, oldest first: { at, role, from, to, why }; a fresh session of the same
+//! agent near its token limit adds { kind: "session", tokens, memo }, limits/fresh.rs), `on` (the agent on it now,
 //! once one took over), `tried` (the agents on it since you last stepped in: none is tried twice), `reviewerOn` (the
 //! reviewer that took over, for the later rounds of this task).
 use super::settings::values::agent_of;
@@ -20,6 +21,7 @@ fn names(from: &str, to: &str) -> (String, String) {
     if a == b { (from.into(), to.into()) } else { (a, b) }
 }
 pub fn handover_line(h: &Value) -> String {
+    if h.s("kind") == "session" { return format!("a fresh session of {} took over: {}", agent_of(h.s("to")).kind, h.s("why")); }
     let (from, to) = names(h.s("from"), h.s("to"));
     format!("{to} took over {}from {from}: {}", if h.s("role") == "reviewer" { "the review " } else { "" }, h.s("why"))
 }
@@ -107,5 +109,6 @@ mod tests {
         assert_eq!(why_of("rate limit reached", false, false, "", 0, 0), "it stopped (rate limit reached)");
         assert_eq!(why_of("", true, false, "", 0, 0), "logged out");
         assert_eq!(handover_line(&json!({ "from": "claude", "to": "codex/gpt-5.5", "why": "logged out", "role": "worker" })), "codex took over from claude: logged out");
+        assert_eq!(handover_line(&json!({ "from": "claude", "to": "claude", "why": "near its 5m token limit", "role": "worker", "kind": "session" })), "a fresh session of claude took over: near its 5m token limit");
     }
 }

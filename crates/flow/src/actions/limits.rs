@@ -8,12 +8,12 @@ use crate::err::Res;
 use crate::flow;
 use crate::gate;
 use crate::json::*;
-use crate::limits::run::{granted, stopped_at_limit, used_say};
+use crate::limits::run::{granted_by_you, stopped_at_limit, used_say};
 use crate::runner::{runner_alive, spawn_runner};
 use crate::store::tasks::{assert_unarchived, find, get, update, update_wait, Change, Task};
 
 fn what(ls: &Value) -> String { if ls.s("what") == "time" { format!("{} for one run", ls.s("limit")) } else { format!("{} tokens", ls.s("limit")) } }
-fn grant_or_lift(t: &mut Task, raised: bool) { if raised { t.put("limitStop", Value::Null); t.put("runCarry", Value::Null); } else { granted(t); } }
+fn grant_or_lift(t: &mut Task, raised: bool) { if raised { t.put("limitStop", Value::Null); t.put("runCarry", Value::Null); } else { granted_by_you(t); } }
 fn busy(t: &Task) -> Res<()> { if !stopped_at_limit(t) || runner_alive(t) { crate::fail!("{} is busy. Try again in a moment.", t.s("id")); } Ok(()) }
 /// Carry on from where it stopped. `raised`: the board does it, because the limit was raised or taken away: the run then
 /// goes on from the time it had taken. Said by you, the task has its limit once more.
@@ -77,7 +77,7 @@ pub fn take_as_is(id: &str) -> Res<Said> {
     let note = flow::task::note_stat(&cur).map(|n| n.0);
     let t = update(&cid, |t| {
         if !stopped_at_limit(t) || runner_alive(t) { crate::fail!("{} is busy.", t.s("id")); }
-        granted(t); t.put("stage", "checking"); t.put("msg", ""); t.put("since", now()); t.put("armedAt", now());
+        granted_by_you(t); t.put("stage", "checking"); t.put("msg", ""); t.put("since", now()); t.put("armedAt", now());
         let h = t.obj_mut("handled");
         if let Some(a) = &a { h.put("comp", a.at("completion_seq").clone()); h.put("seq", a.at("state_change_seq").clone()); }
         if let Some(n) = note { h.put("note", n); }
