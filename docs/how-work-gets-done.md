@@ -286,7 +286,14 @@ and finish again.
 
 - A fetch that fails is never taken for a sync, and never fails finished work: the turn is checked and reviewed, then
   held as "behind main" until a fetch works ([troubleshooting](troubleshooting.md#behind-main-main-could-not-be-fetched)).
-  A finished turn whose worktree has left the task's own branch is saved as "Task is on the wrong branch".
+  A finished turn whose worktree has left the task's own branch is saved as "Task is on the wrong branch", unless the
+  work was merged outside the board (a `/land` of its own leaves the worktree detached and the branch deleted): when
+  main, fetched just then, holds the worktree's commit and the task's branch if it is still there, the task is done,
+  "Merged outside the board: <main's commit>". A fetch that fails, or anything of the task's not on main, keeps it
+  failed. Main is taken only from a fetch that went through and that the remote names the same. It is cleaned up as
+  a merged pull request is, and its branch is deleted only at the commit seen on main; its worktree is kept once
+  its HEAD is another commit than the one seen on main (`Kept: … (new work arrived during clean-up)`). The
+  branch it lands on is the one its start named, else the remote's own default, asked then.
 - A waiting task whose main cannot be fetched, or that was not at rest when main moved, is held as "behind main": its row
   says so, `Ctrl+L` is refused with the reason, and the board tries again every minute until the branch really is up to
   date.

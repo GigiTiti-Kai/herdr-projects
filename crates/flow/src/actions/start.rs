@@ -30,6 +30,7 @@ const FRESH: &[&str] = &[
     "baseSha",
     "pr",
     "prMerged",
+    "mergedOutside",
     "prState",
     "prHead",
     "prSeen",
