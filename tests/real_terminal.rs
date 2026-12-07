@@ -47,6 +47,7 @@ impl Term {
 }
 fn plain(b: &[u8]) -> String { regex::Regex::new(r"\x1b\[[0-9;?<>=]*[A-Za-z]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)").unwrap().replace_all(&String::from_utf8_lossy(b), "").into_owned() }
 fn has(b: &[u8], s: &str) -> bool { String::from_utf8_lossy(b).contains(s) }
+const MENU_LINE: &str = "send it back: tell the agent to fix it, or to continue";
 
 #[test]
 fn real_programs_the_board_starts_takes_keys_resizes_and_leaves_nothing_behind() {
@@ -68,14 +69,18 @@ fn real_programs_the_board_starts_takes_keys_resizes_and_leaves_nothing_behind()
     assert!(regex::Regex::new(r"\x1b\[\d+;([3-9]|\d\d+)H\x1b\[\?2026l").unwrap().is_match(&String::from_utf8_lossy(&typed)), "{:?}", String::from_utf8_lossy(&typed));
     burst.extend(typed);
     assert!(!has(&burst, "\x1b[?25h"), "the cursor showed");
-    burst.extend(t.keys(b"\x1b"));
-    burst.extend(t.keys(b"?"));
+    // a busy machine may be slow to draw: wait for esc's own frame, or esc and ? come in one read as alt+?
+    t.master.write_all(b"\x1b").unwrap();
+    burst.extend(t.frame(5000));
+    t.master.write_all(b"?").unwrap();
+    let end = Instant::now() + Duration::from_secs(5);
+    while !plain(&burst).contains(MENU_LINE) && Instant::now() < end { burst.extend(t.read(20)); }
     burst.extend(t.keys(b"\x1b"));
     assert!(!has(&burst, "\x1b[2J"), "a key cleared the whole screen");
     assert!(has(&burst, "\x1b[?2026h") && has(&burst, "\x1b[?2026l"), "frames are drawn as one update");
     // only the cells that change are drawn: a line low on the screen, under the list's rows, shows whole
     // (a line below the rows' own: one beside a row may reuse that row's cells, which are then not drawn again)
-    assert!(plain(&burst).contains("send it back: tell the agent to fix it, or to continue"), "the ? menu showed");
+    assert!(plain(&burst).contains(MENU_LINE), "the ? menu showed");
     // resized: drawn again for the new size, also very small, and back
     for (c, r) in [(80, 24), (45, 12), (20, 6), (120, 40)] { let b = t.resize(c, r); assert!(!b.is_empty(), "nothing drawn at {c}×{r}"); }
     assert!(t.until("Fix the footer", 2000));
