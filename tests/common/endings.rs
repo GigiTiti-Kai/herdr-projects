@@ -43,8 +43,10 @@ pub fn end_turn(f: &F, pi: usize, prompt: &str, step: &Value) {
     };
     let lines = if step.b("ends") { fixture(step.s("ends")) } else { vec![] };
     if let Some(d) = file.parent() { let _ = std::fs::create_dir_all(d); }
-    // A while after the prompt was sent, as the real ones are.
-    let at = now + 1500;
+    // A while after the prompt was sent, as the real ones are; after the turn began and the last reply the board took,
+    // also when the wall clock stepped back meanwhile (it is taken for a repeat otherwise).
+    let t = task_of(&a.arr("prompts").first().map(text).unwrap_or_default()).and_then(|id| sw::store::tasks::get(&id));
+    let at = (now + 1500).max(t.as_ref().map_or(0, |t| t.i("armedAt").max(t.at("handled").i("pos")) + 1));
     let body: String = open.into_iter().chain(lines).enumerate().map(|(i, mut l)| { l["timestamp"] = json!(sw::clock::iso(at + i as i64)); format!("{l}\n") }).collect();
     use std::io::Write;
     let _ = std::fs::OpenOptions::new().create(true).append(true).open(&file).and_then(|mut fh| fh.write_all(body.as_bytes()));
@@ -77,6 +79,8 @@ pub fn helper_ends(f: &F, pi: usize, running: bool) {
     if running { return; }
     report(&first, json!({ "thread-id": id, "input-messages": [first] }));
 }
+/// The task whose agent this first prompt started.
+fn task_of(first: &str) -> Option<String> { regex::Regex::new(r"^Work board task (\S+), role: ").unwrap().captures(first).map(|c| c[1].to_string()) }
 /// A turn-end report for the agent whose first prompt this is, with the board's token for it.
 fn report(first: &str, says: Value) {
     let Some(c) = regex::Regex::new(r"^Work board task (\S+), role: (\w+)(?:, round (\d+))?\.").unwrap().captures(first) else { return };

@@ -9,7 +9,8 @@ use sw::json::*;
 fn mark_done(w: &World, pane: &str) {
     w.patch(|s| { let seq = s.i("seq") + 1; s["seq"] = json!(seq); for p in s["panes"].as_array_mut().unwrap() { if p.s("pane_id") == pane { p["agent"]["status"] = json!("done"); p["agent"]["seq"] = json!(seq); p["agent"]["completion"] = json!(seq); } } });
 }
-fn later(file: &Path) { let at = std::time::SystemTime::now() + std::time::Duration::from_millis(2000); std::fs::File::options().write(true).open(file).unwrap().set_modified(at).unwrap(); }
+/// The note's time: a while after now, and after the turn began also when the wall clock stepped back meanwhile.
+fn later(file: &Path, id: &str) { let at = sw::clock::now().max(task(id).i("armedAt")) + 2000; std::fs::File::options().write(true).open(file).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_millis(at as u64)).unwrap(); }
 
 #[test]
 fn reconcile_a_pane_that_is_gone_an_agent_that_exited_and_a_finished_turn_missed_while_herdr_restarted() {
@@ -35,7 +36,7 @@ fn reconcile_a_pane_that_is_gone_an_agent_that_exited_and_a_finished_turn_missed
     // it finished while no hook fired
     let note = sw::flow::task::note_file(&t);
     std::fs::create_dir_all(note.parent().unwrap()).unwrap();
-    std::fs::write(&note, "Finished unseen.").unwrap(); later(&note);
+    std::fs::write(&note, "Finished unseen.").unwrap(); later(&note, &id);
     mark_done(&w, "w9:p1");
     sw::housekeeping::housekeeping(&w.socket, sw::housekeeping::Force::Yes);
     let t = settle(&id);
