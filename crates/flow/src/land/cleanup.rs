@@ -139,7 +139,10 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     // Work merged outside the board: its worktree's HEAD was seen on main (finish/landed.rs). One that is another
     // commit since (its teardown's, the agent's) is kept, as a branch that moved is. No other task's.
     let unheld = || t.b("mergedOutside") && git_out(Path::new(wt), &["rev-parse", "--verify", "-q", "HEAD"]).ok().as_deref() != Some(t.s("mergedOutside"));
-    let late = || moved() || unheld();
+    // Its own HEAD, as first seen: a commit off the branch (a detached HEAD) or a rebase or bisect under way keeps it too.
+    let head = |w: &str| git_out(Path::new(w), &["rev-parse", "--verify", "-q", "HEAD"]).unwrap_or_default();
+    let head0 = head(wt);
+    let late = || moved() || unheld() || head(wt) != head0 || git_out(Path::new(wt), &["rev-parse", "--absolute-git-dir"]).map(|d| mid_op(&[d.into()], "")).unwrap_or(true);
     let arrived = || format!("{wt_short} (new work arrived during clean-up)");
     let mut ends = Ended::default();
     if !wt.is_empty() && Path::new(wt).exists() {
@@ -183,10 +186,13 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     let (b, r) = (t.s("branch"), format!("refs/heads/{}", t.s("branch")));
     let (moved_on, unmerged) = (format!("branch {b} (new work arrived during clean-up)"), format!("branch {b} (not merged yet)"));
     if !t.b("branch") {}
-    else if (o.delete_branch == "always" || spent) && !tip.is_empty() {
+    else if (o.delete_branch == "always" || spent) && tip.chars().any(|c| c != '0') { // all zeros would be no compare at all
         // Forced, so only while it still is the tip first seen: git compares as it deletes, and a commit since keeps it.
-        // As `git branch -D`: never one checked out (an error counts as checked out), and its settings go with it.
-        if git_out(&root, &["for-each-ref", "--format=%(worktreepath)", &r]).map(|p| !p.is_empty()).unwrap_or(true) { kept.push(unmerged); }
+        // As `git branch -D`: never one checked out, rebased or bisected in any worktree (an error counts as one), and
+        // its settings go with it.
+        let common = git_out(&root, &["rev-parse", "--path-format=absolute", "--git-common-dir"]).map(std::path::PathBuf::from);
+        let busy = common.map(|c| mid_op(&std::iter::once(c.clone()).chain(std::fs::read_dir(c.join("worktrees")).into_iter().flatten().flatten().map(|e| e.path())).collect::<Vec<_>>(), b)).unwrap_or(true);
+        if busy || git_out(&root, &["for-each-ref", "--format=%(worktreepath)", &r]).map(|p| !p.is_empty()).unwrap_or(true) { kept.push(unmerged); }
         else if git_out(&root, &["update-ref", "--no-deref", "-d", &r, &tip]).is_err() { kept.push(moved_on); }
         else { let _ = git_out(&root, &["config", "--remove-section", &format!("branch.{b}")]); }
     }
@@ -194,6 +200,11 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     // Not forced: `-d` itself refuses what is not merged, as the tip stands when it deletes.
     else if git_out(&root, &["rev-parse", "--verify", &r]).is_ok() && git_out(&root, &["branch", "-d", b]).is_err() { kept.push(unmerged); }
     Cleanup { kept, ends, ..Default::default() }
+}
+/// A rebase or a bisect under way in one of these git folders: of `branch`, or of anything when it is empty.
+fn mid_op(dirs: &[std::path::PathBuf], branch: &str) -> bool {
+    let ours = |l: &str| branch.is_empty() || l.trim() == branch || l.trim() == format!("refs/heads/{branch}");
+    dirs.iter().any(|d| ["rebase-merge/head-name", "rebase-merge/update-refs", "rebase-apply/head-name", "BISECT_START"].iter().any(|f| std::fs::read_to_string(d.join(f)).is_ok_and(|s| s.lines().any(ours))))
 }
 /// After landing: remove the leftovers when that is safe, and say where they are when it is not. A task that ended with
 /// nothing to land is tidied the same way, only its branch is deleted just when git calls it merged.

@@ -125,8 +125,9 @@ fn a_commit_between_clean_ups_last_look_and_its_removals_is_never_lost_it_stays_
     // the teardown marks clean-up's last look; a commit comes in at the `nth` herdr call `at` after it
     let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), repo_settings: Some(json!({ "workspace.teardown": "touch \"$HERDR_PROJECTS_HOME/../torn\"" })), ..Default::default() });
     let h = hooked(&w);
-    // `commit` false: your checkout switches to the task's branch instead, and a forced delete refuses it as `git branch -D` does
-    let run = |n: usize, at: &'static [&'static str], nth: usize, commit: bool| -> (Obj, String) {
+    // `act` other than "commit": your checkout switches to the task's branch ("checkout") or starts rebasing it
+    // ("rebase"), or its worktree commits off the branch ("detach") instead, and a forced delete refuses it as `git branch -D` does
+    let run = |n: usize, at: &'static [&'static str], nth: usize, act: &'static str| -> (Obj, String) {
         w.script(json!({ "worker": [{ "note": "Looked. Nothing to change." }] }));
         let id = w.add(&format!("Look {n}"));
         let (made, seen): (Rc<RefCell<String>>, Rc<Cell<usize>>) = Default::default();
@@ -135,7 +136,9 @@ fn a_commit_between_clean_ups_last_look_and_its_removals_is_never_lost_it_stays_
             seen.set(seen.get() + 1); if seen.get() < nth { return; }
             // a commit on the task's branch, as one in its worktree makes (made in your checkout: the worktree may be gone)
             let b = format!("refs/heads/{}", task(&id).s("branch"));
-            if !commit { git(&root, &["checkout", "-q", &task(&id).t("branch")]); *made.borrow_mut() = "checked out".into(); return; }
+            if act == "checkout" { git(&root, &["checkout", "-q", &task(&id).t("branch")]); *made.borrow_mut() = act.into(); return; }
+            if act == "detach" { let wt = task(&id).t("worktree"); git(Path::new(&wt), &["checkout", "-q", "--detach"]); git(Path::new(&wt), &["commit", "-q", "--allow-empty", "-m", "off the branch"]); *made.borrow_mut() = git(Path::new(&wt), &["rev-parse", "HEAD"]); return; }
+            if act == "rebase" { std::fs::create_dir_all(root.join(".git/rebase-merge")).unwrap(); std::fs::write(root.join(".git/rebase-merge/head-name"), format!("{b}\n")).unwrap(); *made.borrow_mut() = act.into(); return; }
             let tip = git(&root, &["rev-parse", &b]);
             let c = git(&root, &["commit-tree", &format!("{tip}^{{tree}}"), "-p", &tip, "-m", "late"]);
             git(&root, &["update-ref", &b, &c, &tip]);
@@ -148,24 +151,33 @@ fn a_commit_between_clean_ups_last_look_and_its_removals_is_never_lost_it_stays_
         let c = made.borrow().clone();
         assert!(!c.is_empty(), "no commit came in at {at:?}");
         assert_eq!(t.s("stage"), "done", "{}", t.at("failure"));
-        if commit { assert_eq!(git(&w.root, &["rev-parse", &format!("refs/heads/{}", t.s("branch"))]), c, "the late commit is the branch's tip"); }
+        assert!(!t.at("tidy").is_object(), "one attempt, so the call counted is the one after its last look");
+        if act == "commit" { assert_eq!(git(&w.root, &["rev-parse", &format!("refs/heads/{}", t.s("branch"))]), c, "the late commit is the branch's tip"); }
         (t, c)
     };
     let kept = |t: &Obj| t.at("kept").to_string();
     // while what it left running is ended, right before the worktree goes: the worktree stays, with the commit
-    let (t, c) = run(1, &["pane", "list"], 2, true);
+    let (t, c) = run(1, &["pane", "list"], 2, "commit");
     assert!(kept(&t).contains(&format!("{} (new work arrived during clean-up)", sw::store::marks::tilde(t.s("worktree")))), "{}", kept(&t));
     assert_eq!(git(Path::new(t.s("worktree")), &["rev-parse", "HEAD"]), c);
     // as herdr removes the worktree: it goes, the branch keeps the commit
-    let (t, _) = run(2, &["worktree", "remove"], 1, true);
+    let (t, _) = run(2, &["worktree", "remove"], 1, "commit");
     assert!(!Path::new(t.s("worktree")).exists());
     assert!(kept(&t).contains(&format!("branch {} (new work arrived during clean-up)", t.s("branch"))), "{}", kept(&t));
     // after the worktree went, right before the branch is deleted: the branch keeps it
-    let (t, _) = run(3, &["workspace", "get"], 1, true);
+    let (t, _) = run(3, &["workspace", "get"], 1, "commit");
     assert!(kept(&t).contains(&format!("branch {} (new work arrived during clean-up)", t.s("branch"))), "{}", kept(&t));
     // a branch checked out in your checkout by then is not deleted either
-    let (t, _) = run(4, &["workspace", "get"], 1, false);
+    let (t, _) = run(4, &["workspace", "get"], 1, "checkout");
     assert!(kept(&t).contains(&format!("branch {} (not merged yet)", t.s("branch"))), "{}", kept(&t));
     assert_eq!(git(&w.root, &["rev-parse", "--abbrev-ref", "HEAD"]), t.s("branch"));
     git(&w.root, &["checkout", "-q", "main"]);
+    // nor one a rebase in your checkout is working on
+    let (t, _) = run(5, &["workspace", "get"], 1, "rebase");
+    assert!(kept(&t).contains(&format!("branch {} (not merged yet)", t.s("branch"))), "{}", kept(&t));
+    std::fs::remove_dir_all(w.root.join(".git/rebase-merge")).unwrap();
+    // a commit off the branch in its worktree (a detached HEAD) right before it goes: the worktree stays, with it
+    let (t, c) = run(6, &["pane", "list"], 2, "detach");
+    assert!(kept(&t).contains(&format!("{} (new work arrived during clean-up)", sw::store::marks::tilde(t.s("worktree")))), "{}", kept(&t));
+    assert_eq!(git(Path::new(t.s("worktree")), &["rev-parse", "HEAD"]), c);
 }
