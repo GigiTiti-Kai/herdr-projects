@@ -139,12 +139,16 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     // Work merged outside the board: its worktree's HEAD was seen on main (finish/landed.rs). One that is another
     // commit since (its teardown's, the agent's) is kept, as a branch that moved is. No other task's.
     let unheld = || t.b("mergedOutside") && git_out(Path::new(wt), &["rev-parse", "--verify", "-q", "HEAD"]).ok().as_deref() != Some(t.s("mergedOutside"));
+    // Its own HEAD, as first seen: a commit off the branch (a detached HEAD) or a rebase or bisect under way keeps it too.
+    let head = |w: &str| git_out(Path::new(w), &["rev-parse", "--verify", "-q", "HEAD"]).unwrap_or_default();
+    let head0 = head(wt);
+    let late = || moved() || unheld() || head(wt) != head0 || git_out(Path::new(wt), &["rev-parse", "--absolute-git-dir"]).map(|d| super::branch_drop::mid_op(&[d.into()], "")).unwrap_or(true);
+    let arrived = || format!("{wt_short} (new work arrived during clean-up)");
     let mut ends = Ended::default();
     if !wt.is_empty() && Path::new(wt).exists() {
         if t.at("plan").b("locked") { crate::plan::lock::unlock(t); } // read-only while its plan waited: a worktree that cannot be written cannot be removed
         if !flow::git::dirty(Path::new(wt)).is_empty() { return keep(format!("{wt_short} (uncommitted changes)")); }
-        if moved() { return keep(format!("{wt_short} (new work arrived during clean-up)")); }
-        if unheld() { return keep(format!("{wt_short} (new work arrived during clean-up)")); }
+        if late() { return keep(arrived()); }
         if o.keep_unmerged && t.b("branch") && !spent { return keep(format!("{wt_short} (unmerged work on {})", t.s("branch"))); }
         let teardown = command_of(&setting("workspace.teardown", Some(t)));
         if !teardown.is_empty() {
@@ -153,21 +157,28 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
         }
         if in_use() { return used(); }
         if !flow::git::dirty(Path::new(wt)).is_empty() { return keep(format!("{wt_short} (uncommitted changes)")); }
-        if moved() { return keep(format!("{wt_short} (new work arrived during clean-up)")); }
-        if unheld() { return keep(format!("{wt_short} (new work arrived during clean-up)")); }
+        if late() { return keep(arrived()); }
         ends = super::cleanup_ends::before_removal(t); // what it left running from its folders goes first
-        let removed = (|| -> crate::err::Res<()> {
+        // Ending that takes a while: one more look after it, right before the worktree goes.
+        if !flow::git::dirty(Path::new(wt)).is_empty() { return Cleanup { ends, ..keep(format!("{wt_short} (uncommitted changes)")) }; }
+        if late() { return Cleanup { ends, ..keep(arrived()) }; }
+        // git cannot remove a worktree only while its HEAD is what was seen: the last look is right before each call that
+        // removes it (false: kept), and nothing holds the worktree (the owner's choice, 2026-12-08).
+        let removed = (|| -> crate::err::Res<bool> {
             match (&api, link.b("ownsWorkspace")) {
                 (Some(api), true) => {
                     // `herdr worktree remove` also closes its workspace. If the human closed the workspace, reopen it first.
-                    let target = match &ws { Some(w) if w.at("worktree").s("checkout_path") == wt => w.t("workspace_id"), _ => flow::spaces::opening_worktree(api, &root, || api.worktree_open(&root.display().to_string(), wt, ""))?.at("workspace").t("workspace_id") };
+                    let reopen = !matches!(&ws, Some(w) if w.at("worktree").s("checkout_path") == wt);
+                    let target = if reopen { flow::spaces::opening_worktree(api, &root, || api.worktree_open(&root.display().to_string(), wt, ""))?.at("workspace").t("workspace_id") } else { ws.as_ref().map(|w| w.t("workspace_id")).unwrap_or_default() };
+                    if late() { if reopen { let _ = api.workspace_close(&target); } return Ok(false); }
                     api.worktree_remove(&target, false)?;
                 }
-                _ => { close_space(); git_out(&root, &["worktree", "remove", wt])?; }
+                _ => { close_space(); if late() { return Ok(false); } git_out(&root, &["worktree", "remove", wt])?; }
             }
-            Ok(())
+            Ok(true)
         })();
-        if let Err(e) = removed { if git_out(&root, &["worktree", "remove", wt]).is_err() { return Cleanup { ends, ..keep(format!("{wt_short} ({})", e.msg.lines().next().unwrap_or("could not be removed"))) }; } }
+        if let Ok(false) = removed { return Cleanup { ends, ..keep(arrived()) }; }
+        if let Err(e) = removed { if Path::new(wt).exists() && late() { return Cleanup { ends, ..keep(arrived()) }; } if git_out(&root, &["worktree", "remove", wt]).is_err() { return Cleanup { ends, ..keep(format!("{wt_short} ({})", e.msg.lines().next().unwrap_or("could not be removed"))) }; } }
         let _ = git_out(&root, &["worktree", "prune"]);
         // git removed the checkout, herdr did not: its space is still there, or herdr does not say.
         if let (Some(api), true, true) = (&api, link.b("ownsWorkspace"), link.b("workspace")) {
@@ -177,11 +188,13 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     } else if in_use() { return used(); } else if !close_space() { return stuck(); }
     if let Some(api) = &api { flow::spaces::close_repo_space(api, &root); }
     let mut kept = vec![];
-    if t.b("branch") && tip_of() != tip { kept.push(format!("branch {} (new work arrived during clean-up)", t.s("branch"))); }
-    else if t.b("branch") && git_out(&root, &["rev-parse", "--verify", &format!("refs/heads/{}", t.s("branch"))]).is_ok() {
-        let flag = if o.delete_branch == "always" || spent { "-D" } else { "-d" };
-        if git_out(&root, &["branch", flag, t.s("branch")]).is_err() { kept.push(format!("branch {} (not merged yet)", t.s("branch"))); }
-    }
+    let b = t.s("branch");
+    if !t.b("branch") {}
+    // Only while it still is the tip first seen, tested inside git's own delete, so a commit since keeps it, forced or
+    // not (branch_drop.rs). All zeros would be no compare at all.
+    else if tip.chars().any(|c| c != '0') { if let Some(why) = super::branch_drop::drop_branch(&root, b, &tip, o.delete_branch == "always" || spent) { kept.push(format!("branch {b} ({why})")); } }
+    // None seen first: a branch there now is new work.
+    else if !tip_of().is_empty() { kept.push(format!("branch {b} (new work arrived during clean-up)")); }
     Cleanup { kept, ends, ..Default::default() }
 }
 /// After landing: remove the leftovers when that is safe, and say where they are when it is not. A task that ended with

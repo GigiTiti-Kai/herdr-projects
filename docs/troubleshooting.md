@@ -129,6 +129,8 @@ task panel ends in `Kept:` and says why:
 |---|---|---|
 | `(uncommitted changes)` | its checkout has files that were never committed | look at them; reply to the task, or remove the worktree yourself |
 | `(unmerged work on <branch>)` | its branch holds commits that were not merged | merge them, or reply to the task to go on with them |
+| `(new work arrived during clean-up)` | a commit came in while it was cleaned up, up to the moment its worktree or branch went (in its worktree also one off the branch, or a rebase or bisect under way there) | look at the commit; reply to the task to go on with it, or remove it yourself |
+| `branch <name> (not merged yet)` | its branch is not merged, or a checkout has it out, or a rebase or bisect works on it | finish that, then delete the branch yourself |
 | `(its space is in use: a turn in its agent's terminal)` | you talked to its agent in its own terminal | nothing: it is tried again about every half minute, and closes once the agent has been quiet a while |
 | `(its space is in use beside its agent: <process> (pid <n>) <why>)` | a process runs in the agent's pane that is not one of its helpers; `<why>` says what is wrong with it (below) | end it if it is yours, and the space closes on the next try |
 | `(its space is in use in another of its panes: <process> (pid <n>) runs in it)` | a command runs in another pane of its space | end it, or close that pane |
