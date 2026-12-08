@@ -138,9 +138,9 @@ task panel ends in `Kept:` and says why:
 | `(its space is in use: herdr does not answer for its agent)` (or `for its space`) | Herdr did not answer | nothing: it is tried again |
 | `(its herdr session cannot be reached)` | the Herdr session it ran in is not running | start that session; it is tried again |
 
-- **A `HEAD.lock` left behind**: clean-up holds a HEAD as git does (`HEAD.lock`) for the moment it removes a task's
-  worktree or deletes its branch. A clean-up that was killed right then leaves the file: git then says `Unable to create
-  '…/HEAD.lock': File exists`, and that task's worktree stays (`new work arrived during clean-up`). Check that no git
+- **A `HEAD.lock` left behind**: clean-up holds a task worktree's HEAD as git does (`HEAD.lock`) for the moment it
+  removes that worktree. A clean-up that was killed right then leaves the file: git in that worktree then says `Unable
+  to create '…/HEAD.lock': File exists`, and the worktree stays (`new work arrived during clean-up`). Check that no git
   command runs there, delete the `HEAD.lock` it names, and the next try goes on.
 - **What `<why>` means**: a process in the agent's own process group is one of its helpers (an MCP server) only when
   its input and output are wired to the agent and its errors go to no terminal. Otherwise it `streams to the terminal`,

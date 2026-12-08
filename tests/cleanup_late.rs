@@ -195,25 +195,27 @@ fn a_commit_between_clean_ups_last_look_and_its_removals_is_never_lost_it_stays_
 }
 
 #[test]
-fn a_forced_branch_delete_after_its_last_look_takes_only_the_tip_that_look_saw_and_waits_for_a_head_git_holds() {
+fn a_forced_branch_delete_after_its_last_look_takes_only_the_tip_that_look_saw_and_never_one_in_use() {
     let w = world();
     let drop = |tip: &str| sw::land::branch_drop::drop_forced(&w.root, "late-x", tip);
     git(&w.root, &["branch", "late-x"]);
-    // the last look at its tip, then a commit on it before the delete
+    // the last look at its tip, then a commit on it before the delete (also when git keeps it in packed-refs)
     let seen = git(&w.root, &["rev-parse", "refs/heads/late-x"]);
     let c = git(&w.root, &["commit-tree", &format!("{seen}^{{tree}}"), "-p", &seen, "-m", "late"]);
     git(&w.root, &["update-ref", "refs/heads/late-x", &c, &seen]);
+    git(&w.root, &["pack-refs", "--all"]);
     assert_eq!(drop(&seen), Some("new work arrived during clean-up"));
     assert_eq!(git(&w.root, &["rev-parse", "refs/heads/late-x"]), c);
-    // a HEAD git is changing right now (its lock is there): nothing is deleted, and that lock is not taken away
-    std::fs::write(w.root.join(".git/HEAD.lock"), "").unwrap();
+    // out in another worktree: as `git branch -D` refuses it, and that checkout keeps its HEAD
+    let other = w.base.join("other-checkout");
+    git(&w.root, &["worktree", "add", "-q", other.to_str().unwrap(), "late-x"]);
     assert_eq!(drop(&c), Some("not merged yet"));
-    assert!(w.root.join(".git/HEAD.lock").exists());
-    std::fs::remove_file(w.root.join(".git/HEAD.lock")).unwrap();
-    // nothing in the way: it goes, with its settings, and no lock of its own is left
+    assert_eq!(git(&other, &["rev-parse", "--verify", "HEAD"]), c);
+    git(&w.root, &["worktree", "remove", other.to_str().unwrap()]);
+    // nothing in the way: it goes, with its settings, and git's own hooks folder is left as it was
     git(&w.root, &["config", "branch.late-x.merge", "refs/heads/late-x"]);
     assert_eq!(drop(&c), None);
     assert!(sw::store::repos::git_out(&w.root, &["rev-parse", "--verify", "-q", "refs/heads/late-x"]).is_err());
     assert!(sw::store::repos::git_out(&w.root, &["config", "--get", "branch.late-x.merge"]).is_err());
-    assert!(!w.root.join(".git/HEAD.lock").exists());
+    assert!(std::fs::read_dir(w.root.join(".git")).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with("herdr-projects-delete")));
 }
