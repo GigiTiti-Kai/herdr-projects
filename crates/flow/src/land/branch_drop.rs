@@ -3,7 +3,8 @@
 //! while git holds the branch: it still is the tip first seen. And whether a git folder is in a rebase or a bisect.
 use crate::store::repos::git_out;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 /// A rebase or a bisect under way in one of these git folders: of `branch`, or of anything when it is empty.
 pub fn mid_op(dirs: &[PathBuf], branch: &str) -> bool {
@@ -13,26 +14,37 @@ pub fn mid_op(dirs: &[PathBuf], branch: &str) -> bool {
 /// Delete `branch` by force with `git branch -D`, only while it still is `tip`: git's reference-transaction hook, run
 /// for this one command, sees the value git is about to delete with the branch locked, and stops the delete when it is
 /// another (a commit came in since). None: deleted; else why it is kept. Anything not known keeps it.
-pub fn drop_forced(root: &std::path::Path, branch: &str, tip: &str) -> Option<&'static str> {
+pub fn drop_forced(root: &Path, branch: &str, tip: &str) -> Option<&'static str> {
     let why = || Some(if git_out(root, &["rev-parse", "--verify", "-q", &format!("refs/heads/{branch}")]).ok().as_deref() != Some(tip) { "new work arrived during clean-up" } else { "not merged yet" });
     // empty or all zeros would compare with nothing; anything but a commit id is no tip
     if !tip.chars().all(|c| c.is_ascii_hexdigit()) || !tip.chars().any(|c| c != '0') { return why(); }
-    let Ok(common) = git_out(root, &["rev-parse", "--path-format=absolute", "--git-common-dir"]) else { return why() };
+    // Our hooks folder reaches git as one more setting in GIT_CONFIG_COUNT/KEY_n/VALUE_n, after any it has already, and
+    // nothing else of git's settings is touched or written anywhere.
+    let n: usize = std::env::var("GIT_CONFIG_COUNT").ok().and_then(|c| c.parse().ok()).unwrap_or(0);
+    let Some(common) = git(root, &["rev-parse", "--path-format=absolute", "--git-common-dir"], None) else { return why() };
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let dir = PathBuf::from(common).join(format!("herdr-projects-delete-{}-{stamp}", std::process::id()));
+    let ours = Some((n, dir.as_os_str()));
+    // The hook first puts git's settings back as they were (so the repo's own hook, and a `git hook run` in it, find
+    // the repo's own hooks), runs the repo's own hook as git would, and its no stops the delete. `git branch -D` hands
+    // git no value to compare (all zeros), so the hook then reads the branch itself: at "prepared" git holds it (and
+    // packed-refs before it), so what it reads is what goes. A branch with no value there is nothing lost.
+    let back = if n == 0 { "unset GIT_CONFIG_COUNT".to_string() } else { format!("GIT_CONFIG_COUNT={n}; export GIT_CONFIG_COUNT") };
+    let script = format!("#!/bin/sh\nin=$(cat; echo x); in=${{in%x}}\nunset GIT_CONFIG_KEY_{n} GIT_CONFIG_VALUE_{n}; {back}\nown=$(git rev-parse --path-format=absolute --git-path hooks/reference-transaction </dev/null) || exit 1\nif [ -x \"$own\" ]; then printf '%s' \"$in\" | \"$own\" \"$@\" || exit $?; fi\n[ \"$1\" = prepared ] || exit 0\nprintf '%s' \"$in\" | while read -r old new ref; do now=$(git rev-parse --verify -q \"$ref\" </dev/null) || continue; [ \"$now\" = {tip} ] || exit 1; done || exit 1\n");
     let hook = dir.join("reference-transaction");
-    // The repo's own hook runs first, as it would with no hooks folder of ours, and its no stops the delete.
-    let Ok(own) = git_out(root, &["rev-parse", "--path-format=absolute", "--git-path", "hooks/reference-transaction"]) else { return why() };
-    let q = |v: &str| format!("'{}'", v.replace('\'', "'\\''"));
-    let own = q(&own);
-    // It runs with git's settings as they were before ours (`-c` reaches git's children in GIT_CONFIG_PARAMETERS), so
-    // a `git hook run` in it finds the repo's own hooks, not our folder.
-    let env = std::env::var("GIT_CONFIG_PARAMETERS").map(|v| format!("env GIT_CONFIG_PARAMETERS={}", q(&v))).unwrap_or_else(|_| "env -u GIT_CONFIG_PARAMETERS".into());
-    // `git branch -D` hands git no value to compare (all zeros), so the hook reads the branch itself: at "prepared" git
-    // holds it (and packed-refs before it), so what it reads is what goes. A branch with no value there is nothing lost.
-    let script = format!("#!/bin/sh\nin=$(cat; echo x); in=${{in%x}}\nif [ -x {own} ]; then printf '%s' \"$in\" | {env} {own} \"$@\" || exit $?; fi\n[ \"$1\" = prepared ] || exit 0\nprintf '%s' \"$in\" | while read -r old new ref; do now=$(git rev-parse --verify -q \"$ref\" </dev/null) || continue; [ \"$now\" = {tip} ] || exit 1; done || exit 1\n");
-    let made = fs::create_dir_all(&dir).and_then(|_| fs::write(&hook, script)).and_then(|_| { use std::os::unix::fs::PermissionsExt; fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)) });
-    let gone = made.is_ok() && git_out(root, &["-c", &format!("core.hooksPath={}", dir.display()), "branch", "-D", branch]).is_ok();
+    let made = { use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt}; fs::DirBuilder::new().mode(0o700).create(&dir).and_then(|_| fs::OpenOptions::new().write(true).create_new(true).mode(0o700).open(&hook)).and_then(|mut f| std::io::Write::write_all(&mut f, script.as_bytes())) };
+    // A setting of the caller's that wins over ours (its own `-c core.hooksPath`) would leave the delete unchecked: kept.
+    let in_use = made.is_ok() && git(root, &["config", "--get", "core.hooksPath"], ours).is_some_and(|p| p == dir.as_os_str());
+    let gone = in_use && git(root, &["branch", "-D", branch], ours).is_some();
     let _ = fs::remove_dir_all(&dir);
     if gone { None } else { why() }
+}
+/// A git command's output, as bytes (a path need not be UTF-8), with `with` as one more setting at GIT_CONFIG_*_n.
+fn git(root: &Path, args: &[&str], with: Option<(usize, &std::ffi::OsStr)>) -> Option<std::ffi::OsString> {
+    let mut c = Command::new("git");
+    c.args(args).current_dir(root).stdin(Stdio::null());
+    if let Some((n, dir)) = with { c.env("GIT_CONFIG_COUNT", (n + 1).to_string()).env(format!("GIT_CONFIG_KEY_{n}"), "core.hooksPath").env(format!("GIT_CONFIG_VALUE_{n}"), dir); }
+    let out = c.output().ok().filter(|o| o.status.success())?;
+    let mut b = out.stdout; while b.last() == Some(&b'\n') { b.pop(); }
+    Some(std::os::unix::ffi::OsStringExt::from_vec(b))
 }

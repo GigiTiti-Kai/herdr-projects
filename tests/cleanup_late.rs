@@ -227,3 +227,32 @@ fn a_forced_branch_delete_after_its_last_look_takes_only_the_tip_that_look_saw_a
     assert!(sw::store::repos::git_out(&w.root, &["config", "--get", "branch.late-x.merge"]).is_err());
     assert!(std::fs::read_dir(w.root.join(".git")).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with("herdr-projects-delete")));
 }
+
+#[test]
+fn the_forced_delete_writes_none_of_gits_settings_down_and_the_repos_own_hook_has_its_say_wherever_git_finds_it() {
+    use std::os::unix::ffi::OsStringExt;
+    use std::os::unix::fs::PermissionsExt;
+    let w = world();
+    let tip = || git(&w.root, &["rev-parse", "refs/heads/late-y"]);
+    let drop = |t: &str| sw::land::branch_drop::drop_forced(&w.root, "late-y", t);
+    git(&w.root, &["branch", "late-y"]);
+    // the repo's hook, in a folder whose name is no UTF-8: it looks at what clean-up put in the git dir, then says no
+    let hooks = w.base.join(std::ffi::OsString::from_vec(b"hooks-\xff".to_vec()));
+    std::fs::create_dir_all(&hooks).unwrap();
+    let saw = w.base.join("saw");
+    std::fs::write(hooks.join("reference-transaction"), format!("#!/bin/sh\n[ \"$1\" = prepared ] || exit 0\nd=$(git rev-parse --path-format=absolute --git-common-dir)\ncat \"$d\"/herdr-projects-delete-*/* > \"{0}\"\nfind \"$d\"/herdr-projects-delete-* -perm -004 >> \"{0}\"\nexit 1\n", saw.display())).unwrap();
+    std::fs::set_permissions(hooks.join("reference-transaction"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let st = std::process::Command::new("git").arg("config").arg("core.hooksPath").arg(&hooks).current_dir(&w.root).status().unwrap();
+    assert!(st.success());
+    // settings handed down to clean-up, one of them a secret and one no UTF-8
+    let params = std::ffi::OsString::from_vec(b"'http.extraheader'='Authorization: SECRET-123' 'user.name'='\xff'".to_vec());
+    unsafe { std::env::set_var("GIT_CONFIG_PARAMETERS", &params) };
+    let said = drop(&tip());
+    unsafe { std::env::remove_var("GIT_CONFIG_PARAMETERS") };
+    assert_eq!(said, Some("not merged yet"));
+    assert!(!tip().is_empty(), "the repo's hook said no: the branch stays");
+    let seen = read(&saw);
+    assert!(seen.contains("#!/bin/sh") && !seen.contains("SECRET-123"), "{seen}");
+    assert!(!seen.contains("herdr-projects-delete-"), "nothing of it others can read: {seen}");
+    git(&w.root, &["config", "--unset", "core.hooksPath"]);
+}
