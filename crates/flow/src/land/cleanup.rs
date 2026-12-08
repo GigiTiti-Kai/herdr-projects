@@ -173,7 +173,7 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
             }
             Ok(())
         })();
-        if let Err(e) = removed { if late() { return Cleanup { ends, ..keep(arrived()) }; } if git_out(&root, &["worktree", "remove", wt]).is_err() { return Cleanup { ends, ..keep(format!("{wt_short} ({})", e.msg.lines().next().unwrap_or("could not be removed"))) }; } }
+        if let Err(e) = removed { if Path::new(wt).exists() && late() { return Cleanup { ends, ..keep(arrived()) }; } if git_out(&root, &["worktree", "remove", wt]).is_err() { return Cleanup { ends, ..keep(format!("{wt_short} ({})", e.msg.lines().next().unwrap_or("could not be removed"))) }; } }
         let _ = git_out(&root, &["worktree", "prune"]);
         // git removed the checkout, herdr did not: its space is still there, or herdr does not say.
         if let (Some(api), true, true) = (&api, link.b("ownsWorkspace"), link.b("workspace")) {
@@ -192,7 +192,7 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
         // its settings go with it.
         let common = git_out(&root, &["rev-parse", "--path-format=absolute", "--git-common-dir"]).map(std::path::PathBuf::from);
         let busy = common.map(|c| mid_op(&std::iter::once(c.clone()).chain(std::fs::read_dir(c.join("worktrees")).into_iter().flatten().flatten().map(|e| e.path())).collect::<Vec<_>>(), b)).unwrap_or(true);
-        if busy || git_out(&root, &["for-each-ref", "--format=%(worktreepath)", &r]).map(|p| !p.is_empty()).unwrap_or(true) { kept.push(unmerged); }
+        if busy || git_out(&root, &["for-each-ref", "--format=%(worktreepath)", &r]).map(|p| !p.is_empty()).unwrap_or(true) { kept.push(if tip_of() != tip { moved_on } else { unmerged }); }
         else if git_out(&root, &["update-ref", "--no-deref", "-d", &r, &tip]).is_err() { kept.push(moved_on); }
         else { let _ = git_out(&root, &["config", "--remove-section", &format!("branch.{b}")]); }
     }
