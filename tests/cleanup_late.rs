@@ -126,8 +126,8 @@ fn a_commit_between_clean_ups_last_look_and_its_removals_is_never_lost_it_stays_
     let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), repo_settings: Some(json!({ "workspace.teardown": "touch \"$HERDR_PROJECTS_HOME/../torn\"" })), ..Default::default() });
     let h = hooked(&w);
     // `act` other than "commit": your checkout switches to the task's branch ("checkout") or starts rebasing it
-    // ("rebase"), or its worktree commits off the branch ("detach"; "held": tries to, once its worktree's HEAD is held),
-    // and a forced delete refuses it as `git branch -D` does
+    // ("rebase"), or its worktree commits off the branch ("detach") instead, and a forced delete refuses it as
+    // `git branch -D` does
     let run = |n: usize, at: &'static [&'static str], nth: usize, act: &'static str| -> (Obj, String) {
         w.script(json!({ "worker": [{ "note": "Looked. Nothing to change." }] }));
         let id = w.add(&format!("Look {n}"));
@@ -139,12 +139,6 @@ fn a_commit_between_clean_ups_last_look_and_its_removals_is_never_lost_it_stays_
             let b = format!("refs/heads/{}", task(&id).s("branch"));
             if act == "checkout" { git(&root, &["checkout", "-q", &task(&id).t("branch")]); *made.borrow_mut() = act.into(); return; }
             if act == "detach" { let wt = task(&id).t("worktree"); git(Path::new(&wt), &["checkout", "-q", "--detach"]); git(Path::new(&wt), &["commit", "-q", "--allow-empty", "-m", "off the branch"]); *made.borrow_mut() = git(Path::new(&wt), &["rev-parse", "HEAD"]); return; }
-            if act == "held" {
-                let wt = task(&id).t("worktree");
-                let off = std::process::Command::new("git").args(["checkout", "-q", "--detach"]).current_dir(&wt).output().unwrap();
-                *made.borrow_mut() = if off.status.success() { git(Path::new(&wt), &["commit", "-q", "--allow-empty", "-m", "off the branch"]); git(Path::new(&wt), &["rev-parse", "HEAD"]) } else { String::from_utf8_lossy(&off.stderr).into_owned() };
-                return;
-            }
             if act == "rebase" { std::fs::create_dir_all(root.join(".git/rebase-merge")).unwrap(); std::fs::write(root.join(".git/rebase-merge/head-name"), format!("{b}\n")).unwrap(); *made.borrow_mut() = act.into(); return; }
             let tip = git(&root, &["rev-parse", &b]);
             let c = git(&root, &["commit-tree", &format!("{tip}^{{tree}}"), "-p", &tip, "-m", "late"]);
@@ -187,11 +181,6 @@ fn a_commit_between_clean_ups_last_look_and_its_removals_is_never_lost_it_stays_
     let (t, c) = run(6, &["pane", "list"], 2, "detach");
     assert!(kept(&t).contains(&format!("{} (new work arrived during clean-up)", sw::store::marks::tilde(t.s("worktree")))), "{}", kept(&t));
     assert_eq!(git(Path::new(t.s("worktree")), &["rev-parse", "HEAD"]), c);
-    // the same after clean-up's last look, as herdr removes it: its HEAD is held, so the commit never happens
-    let (t, said) = run(7, &["worktree", "remove"], 1, "held");
-    assert!(said.contains("HEAD.lock"), "{said}");
-    assert!(!Path::new(t.s("worktree")).exists());
-    assert_eq!(git(&w.root, &["fsck", "--no-reflogs", "--unreachable", "--no-progress"]), "", "no commit left without a reference");
 }
 
 #[test]
@@ -212,6 +201,15 @@ fn a_forced_branch_delete_after_its_last_look_takes_only_the_tip_that_look_saw_a
     assert_eq!(drop(&c), Some("not merged yet"));
     assert_eq!(git(&other, &["rev-parse", "--verify", "HEAD"]), c);
     git(&w.root, &["worktree", "remove", other.to_str().unwrap()]);
+    // the repo's own reference-transaction hook still has its say, and its no keeps it
+    let own = w.root.join(".git/hooks/reference-transaction");
+    std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+    std::fs::write(&own, format!("#!/bin/sh\ncat > \"{}\"\n[ \"$1\" = prepared ] && exit 1\nexit 0\n", w.base.join("own-saw").display())).unwrap();
+    { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o755)).unwrap(); }
+    assert_eq!(drop(&c), Some("not merged yet"));
+    assert_eq!(git(&w.root, &["rev-parse", "refs/heads/late-x"]), c);
+    assert!(read(&w.base.join("own-saw")).contains("refs/heads/late-x"), "it was handed what git deletes");
+    std::fs::remove_file(&own).unwrap();
     // nothing in the way: it goes, with its settings, and git's own hooks folder is left as it was
     git(&w.root, &["config", "branch.late-x.merge", "refs/heads/late-x"]);
     assert_eq!(drop(&c), None);

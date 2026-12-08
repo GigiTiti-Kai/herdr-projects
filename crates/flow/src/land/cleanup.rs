@@ -159,11 +159,9 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
         if !flow::git::dirty(Path::new(wt)).is_empty() { return keep(format!("{wt_short} (uncommitted changes)")); }
         if late() { return keep(arrived()); }
         ends = super::cleanup_ends::before_removal(t); // what it left running from its folders goes first
-        // Ending that takes a while: one more look after it. From that look until the worktree is gone its HEAD is held
-        // (branch_drop.rs): no commit or checkout in it moves it meanwhile, so what the look saw is what goes.
+        // Ending that takes a while: one more look after it, right before the worktree goes.
         if !flow::git::dirty(Path::new(wt)).is_empty() { return Cleanup { ends, ..keep(format!("{wt_short} (uncommitted changes)")) }; }
-        let held = git_out(Path::new(wt), &["rev-parse", "--absolute-git-dir"]).ok().and_then(|d| super::branch_drop::hold(&[d.into()]));
-        if held.is_none() || late() { drop(held); return Cleanup { ends, ..keep(arrived()) }; }
+        if late() { return Cleanup { ends, ..keep(arrived()) }; }
         let removed = (|| -> crate::err::Res<()> {
             match (&api, link.b("ownsWorkspace")) {
                 (Some(api), true) => {
@@ -175,8 +173,7 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
             }
             Ok(())
         })();
-        if let Err(e) = removed { if git_out(&root, &["worktree", "remove", wt]).is_err() { drop(held); return Cleanup { ends, ..keep(format!("{wt_short} ({})", e.msg.lines().next().unwrap_or("could not be removed"))) }; } }
-        drop(held);
+        if let Err(e) = removed { if git_out(&root, &["worktree", "remove", wt]).is_err() { return Cleanup { ends, ..keep(format!("{wt_short} ({})", e.msg.lines().next().unwrap_or("could not be removed"))) }; } }
         let _ = git_out(&root, &["worktree", "prune"]);
         // git removed the checkout, herdr did not: its space is still there, or herdr does not say.
         if let (Some(api), true, true) = (&api, link.b("ownsWorkspace"), link.b("workspace")) {
