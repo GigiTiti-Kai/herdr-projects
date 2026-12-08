@@ -1,6 +1,7 @@
-//! Clean-up's forced branch delete: `git branch -D` itself, so it refuses all that refuses (a branch checked out,
-//! rebased or bisected in any worktree, one the repo's own hook stops), with one more test inside git's own delete,
-//! while git holds the branch: it still is the tip first seen. And whether a git folder is in a rebase or a bisect.
+//! Clean-up's branch delete: `git branch -d` or `-D` itself, so it refuses all that refuses (a branch not merged, for
+//! `-d`; one checked out, rebased or bisected in any worktree; one the repo's own hook stops), with one more test
+//! inside git's own delete, while git holds the branch: it still is the tip first seen. And whether a git folder is in
+//! a rebase or a bisect.
 use crate::store::repos::git_out;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,10 +12,11 @@ pub fn mid_op(dirs: &[PathBuf], branch: &str) -> bool {
     let ours = |l: &str| branch.is_empty() || l.trim() == branch || l.trim() == format!("refs/heads/{branch}");
     dirs.iter().any(|d| ["rebase-merge/head-name", "rebase-merge/update-refs", "rebase-apply/head-name", "BISECT_START"].iter().any(|f| fs::read_to_string(d.join(f)).is_ok_and(|s| s.lines().any(ours))))
 }
-/// Delete `branch` by force with `git branch -D`, only while it still is `tip`: git's reference-transaction hook, run
-/// for this one command, sees the value git is about to delete with the branch locked, and stops the delete when it is
-/// another (a commit came in since). None: deleted; else why it is kept. Anything not known keeps it.
-pub fn drop_forced(root: &Path, branch: &str, tip: &str) -> Option<&'static str> {
+/// Delete `branch` with `git branch -d` (`-D` when `force`), only while it still is `tip`: git's reference-transaction
+/// hook, run for this one command, sees the value git is about to delete with the branch locked, and stops the delete
+/// when it is another (a commit came in since, also one after `-d` found it merged). None: deleted; else why it is
+/// kept. Anything not known keeps it.
+pub fn drop_branch(root: &Path, branch: &str, tip: &str, force: bool) -> Option<&'static str> {
     let why = || Some(if git_out(root, &["rev-parse", "--verify", "-q", &format!("refs/heads/{branch}")]).ok().as_deref() != Some(tip) { "new work arrived during clean-up" } else { "not merged yet" });
     // empty or all zeros would compare with nothing; anything but a commit id is no tip
     if !tip.chars().all(|c| c.is_ascii_hexdigit()) || !tip.chars().any(|c| c != '0') { return why(); }
@@ -27,7 +29,7 @@ pub fn drop_forced(root: &Path, branch: &str, tip: &str) -> Option<&'static str>
     let dir = PathBuf::from(common).join(format!("herdr-projects-delete-{}-{stamp}", std::process::id()));
     let ours = Some((n, dir.as_os_str()));
     // The hook first puts git's settings back as they were (so the repo's own hook, and a `git hook run` in it, find
-    // the repo's own hooks), runs the repo's own hook as git would, and its no stops the delete. `git branch -D` hands
+    // the repo's own hooks), runs the repo's own hook as git would, and its no stops the delete. `git branch` hands
     // git no value to compare (all zeros), so the hook then reads the branch itself: at "prepared" git holds it (and
     // packed-refs before it), so what it reads is what goes. A branch with no value there is nothing lost.
     let back = if n == 0 { "unset GIT_CONFIG_COUNT".to_string() } else { format!("GIT_CONFIG_COUNT={n}; export GIT_CONFIG_COUNT") };
@@ -38,7 +40,7 @@ pub fn drop_forced(root: &Path, branch: &str, tip: &str) -> Option<&'static str>
     // that wins over ours (its own `-c core.hooksPath`) would leave the delete unchecked: kept.
     let runs = made.is_ok() && Command::new(&hook).arg("herdr-projects-can-run").stdin(Stdio::null()).status().is_ok_and(|s| s.success());
     let in_use = runs && git(root, &["config", "--get", "core.hooksPath"], ours).is_some_and(|p| p == dir.as_os_str());
-    let gone = in_use && git(root, &["branch", "-D", branch], ours).is_some();
+    let gone = in_use && git(root, &["branch", if force { "-D" } else { "-d" }, branch], ours).is_some();
     let _ = fs::remove_dir_all(&dir);
     if gone { None } else { why() }
 }

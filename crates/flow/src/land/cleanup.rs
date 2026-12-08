@@ -188,16 +188,13 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     } else if in_use() { return used(); } else if !close_space() { return stuck(); }
     if let Some(api) = &api { flow::spaces::close_repo_space(api, &root); }
     let mut kept = vec![];
-    let (b, r) = (t.s("branch"), format!("refs/heads/{}", t.s("branch")));
-    let (moved_on, unmerged) = (format!("branch {b} (new work arrived during clean-up)"), format!("branch {b} (not merged yet)"));
+    let b = t.s("branch");
     if !t.b("branch") {}
-    else if (o.delete_branch == "always" || spent) && tip.chars().any(|c| c != '0') { // all zeros would be no compare at all
-        // Forced: only while it still is the tip first seen, so a commit since keeps it (branch_drop.rs).
-        if let Some(why) = super::branch_drop::drop_forced(&root, b, &tip) { kept.push(format!("branch {b} ({why})")); }
-    }
-    else if tip_of() != tip { kept.push(moved_on); }
-    // Not forced: `-d` itself refuses what is not merged, as the tip stands when it deletes.
-    else if git_out(&root, &["rev-parse", "--verify", &r]).is_ok() && git_out(&root, &["branch", "-d", b]).is_err() { kept.push(unmerged); }
+    // Only while it still is the tip first seen, tested inside git's own delete, so a commit since keeps it, forced or
+    // not (branch_drop.rs). All zeros would be no compare at all.
+    else if tip.chars().any(|c| c != '0') { if let Some(why) = super::branch_drop::drop_branch(&root, b, &tip, o.delete_branch == "always" || spent) { kept.push(format!("branch {b} ({why})")); } }
+    // None seen first: a branch there now is new work.
+    else if !tip_of().is_empty() { kept.push(format!("branch {b} (new work arrived during clean-up)")); }
     Cleanup { kept, ends, ..Default::default() }
 }
 /// After landing: remove the leftovers when that is safe, and say where they are when it is not. A task that ended with
