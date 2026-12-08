@@ -15,6 +15,9 @@ fn has(text: &str, re: &str) -> bool { regex::Regex::new(re).unwrap().is_match(t
 #[test]
 fn resizing_keeps_the_chat_on_the_last_line_and_the_working_rows_columns_at_the_right_edge() {
     let w = world();
+    // The clock stands still: the row's "6m" is read many draws later, and a wall clock that steps back half a second
+    // (as under load on WSL) made it "5m".
+    sw::clock::set(Some(sw::clock::now()));
     let first = w.add("Pin the chat to the bottom");
     for i in 2..=150 { w.add(&format!("Task number {i}")); }
     // One task an agent works on: the bar, the percent, the minutes left, the PR number and the time are its columns.
