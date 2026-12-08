@@ -162,18 +162,23 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
         // Ending that takes a while: one more look after it, right before the worktree goes.
         if !flow::git::dirty(Path::new(wt)).is_empty() { return Cleanup { ends, ..keep(format!("{wt_short} (uncommitted changes)")) }; }
         if late() { return Cleanup { ends, ..keep(arrived()) }; }
-        let removed = (|| -> crate::err::Res<()> {
+        // git cannot remove a worktree only while its HEAD is what was seen: the last look is right before each call that
+        // removes it (false: kept), and nothing holds the worktree (the owner's choice, 2026-12-08).
+        let removed = (|| -> crate::err::Res<bool> {
             match (&api, link.b("ownsWorkspace")) {
                 (Some(api), true) => {
                     // `herdr worktree remove` also closes its workspace. If the human closed the workspace, reopen it first.
-                    let target = match &ws { Some(w) if w.at("worktree").s("checkout_path") == wt => w.t("workspace_id"), _ => flow::spaces::opening_worktree(api, &root, || api.worktree_open(&root.display().to_string(), wt, ""))?.at("workspace").t("workspace_id") };
+                    let reopen = !matches!(&ws, Some(w) if w.at("worktree").s("checkout_path") == wt);
+                    let target = if reopen { flow::spaces::opening_worktree(api, &root, || api.worktree_open(&root.display().to_string(), wt, ""))?.at("workspace").t("workspace_id") } else { ws.as_ref().map(|w| w.t("workspace_id")).unwrap_or_default() };
+                    if late() { if reopen { let _ = api.workspace_close(&target); } return Ok(false); }
                     api.worktree_remove(&target, false)?;
                 }
-                _ => { close_space(); git_out(&root, &["worktree", "remove", wt])?; }
+                _ => { close_space(); if late() { return Ok(false); } git_out(&root, &["worktree", "remove", wt])?; }
             }
-            Ok(())
+            Ok(true)
         })();
-        if let Err(e) = removed { if git_out(&root, &["worktree", "remove", wt]).is_err() { return Cleanup { ends, ..keep(format!("{wt_short} ({})", e.msg.lines().next().unwrap_or("could not be removed"))) }; } }
+        if let Ok(false) = removed { return Cleanup { ends, ..keep(arrived()) }; }
+        if let Err(e) = removed { if Path::new(wt).exists() && late() { return Cleanup { ends, ..keep(arrived()) }; } if git_out(&root, &["worktree", "remove", wt]).is_err() { return Cleanup { ends, ..keep(format!("{wt_short} ({})", e.msg.lines().next().unwrap_or("could not be removed"))) }; } }
         let _ = git_out(&root, &["worktree", "prune"]);
         // git removed the checkout, herdr did not: its space is still there, or herdr does not say.
         if let (Some(api), true, true) = (&api, link.b("ownsWorkspace"), link.b("workspace")) {

@@ -161,7 +161,8 @@ fn a_commit_between_clean_ups_last_look_and_its_removals_is_never_lost_it_stays_
     let (t, c) = run(1, &["pane", "list"], 2, "commit");
     assert!(kept(&t).contains(&format!("{} (new work arrived during clean-up)", sw::store::marks::tilde(t.s("worktree")))), "{}", kept(&t));
     assert_eq!(git(Path::new(t.s("worktree")), &["rev-parse", "HEAD"]), c);
-    // as herdr removes the worktree: it goes, the branch keeps the commit
+    // inside herdr's remove, after the last look (the gap the owner accepted on 2026-12-08: nothing holds the
+    // worktree): it goes, and the branch keeps the commit
     let (t, _) = run(2, &["worktree", "remove"], 1, "commit");
     assert!(!Path::new(t.s("worktree")).exists());
     assert!(kept(&t).contains(&format!("branch {} (new work arrived during clean-up)", t.s("branch"))), "{}", kept(&t));
