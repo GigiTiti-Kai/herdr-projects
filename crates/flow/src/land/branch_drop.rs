@@ -23,10 +23,14 @@ pub fn drop_forced(root: &std::path::Path, branch: &str, tip: &str) -> Option<&'
     let hook = dir.join("reference-transaction");
     // The repo's own hook runs first, as it would with no hooks folder of ours, and its no stops the delete.
     let Ok(own) = git_out(root, &["rev-parse", "--path-format=absolute", "--git-path", "hooks/reference-transaction"]) else { return why() };
-    let own = format!("'{}'", own.replace('\'', "'\\''"));
+    let q = |v: &str| format!("'{}'", v.replace('\'', "'\\''"));
+    let own = q(&own);
+    // It runs with git's settings as they were before ours (`-c` reaches git's children in GIT_CONFIG_PARAMETERS), so
+    // a `git hook run` in it finds the repo's own hooks, not our folder.
+    let env = std::env::var("GIT_CONFIG_PARAMETERS").map(|v| format!("env GIT_CONFIG_PARAMETERS={}", q(&v))).unwrap_or_else(|_| "env -u GIT_CONFIG_PARAMETERS".into());
     // `git branch -D` hands git no value to compare (all zeros), so the hook reads the branch itself: at "prepared" git
     // holds it (and packed-refs before it), so what it reads is what goes. A branch with no value there is nothing lost.
-    let script = format!("#!/bin/sh\nin=$(cat; echo x); in=${{in%x}}\nif [ -x {own} ]; then printf '%s' \"$in\" | {own} \"$@\" || exit $?; fi\n[ \"$1\" = prepared ] || exit 0\nprintf '%s' \"$in\" | while read -r old new ref; do now=$(git rev-parse --verify -q \"$ref\" </dev/null) || continue; [ \"$now\" = {tip} ] || exit 1; done || exit 1\n");
+    let script = format!("#!/bin/sh\nin=$(cat; echo x); in=${{in%x}}\nif [ -x {own} ]; then printf '%s' \"$in\" | {env} {own} \"$@\" || exit $?; fi\n[ \"$1\" = prepared ] || exit 0\nprintf '%s' \"$in\" | while read -r old new ref; do now=$(git rev-parse --verify -q \"$ref\" </dev/null) || continue; [ \"$now\" = {tip} ] || exit 1; done || exit 1\n");
     let made = fs::create_dir_all(&dir).and_then(|_| fs::write(&hook, script)).and_then(|_| { use std::os::unix::fs::PermissionsExt; fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)) });
     let gone = made.is_ok() && git_out(root, &["-c", &format!("core.hooksPath={}", dir.display()), "branch", "-D", branch]).is_ok();
     let _ = fs::remove_dir_all(&dir);

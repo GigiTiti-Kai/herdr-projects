@@ -210,7 +210,16 @@ fn a_forced_branch_delete_after_its_last_look_takes_only_the_tip_that_look_saw_a
     assert_eq!(drop(&c), Some("not merged yet"));
     assert_eq!(git(&w.root, &["rev-parse", "refs/heads/late-x"]), c);
     assert!(read(&w.base.join("own-saw")).contains("refs/heads/late-x"), "it was handed what git deletes");
+    // also when it hands the say to another hook of the repo (`git hook run`)
+    let other = w.root.join(".git/hooks/ref-deny");
+    std::fs::write(&own, "#!/bin/sh\nexec git hook run ref-deny -- \"$@\"\n").unwrap();
+    std::fs::write(&other, format!("#!/bin/sh\ntouch \"{}\"\n[ \"$1\" = prepared ] && exit 1\nexit 0\n", w.base.join("other-ran").display())).unwrap();
+    { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o755)).unwrap(); }
+    assert_eq!(drop(&c), Some("not merged yet"));
+    assert_eq!(git(&w.root, &["rev-parse", "refs/heads/late-x"]), c);
+    assert!(w.base.join("other-ran").exists());
     std::fs::remove_file(&own).unwrap();
+    std::fs::remove_file(&other).unwrap();
     // nothing in the way: it goes, with its settings, and git's own hooks folder is left as it was
     git(&w.root, &["config", "branch.late-x.merge", "refs/heads/late-x"]);
     assert_eq!(drop(&c), None);
