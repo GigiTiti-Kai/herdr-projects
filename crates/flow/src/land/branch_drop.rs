@@ -20,7 +20,8 @@ pub fn drop_forced(root: &Path, branch: &str, tip: &str) -> Option<&'static str>
     if !tip.chars().all(|c| c.is_ascii_hexdigit()) || !tip.chars().any(|c| c != '0') { return why(); }
     // Our hooks folder reaches git as one more setting in GIT_CONFIG_COUNT/KEY_n/VALUE_n, after any it has already, and
     // nothing else of git's settings is touched or written anywhere.
-    let n: usize = std::env::var("GIT_CONFIG_COUNT").ok().and_then(|c| c.parse().ok()).unwrap_or(0);
+    // Read as git reads it (base 10, after blanks and a sign); a count git would take otherwise keeps the branch.
+    let n: usize = match std::env::var_os("GIT_CONFIG_COUNT") { None => 0, Some(c) => match c.to_str().map(|c| c.trim_start().trim_start_matches('+')).and_then(|c| c.parse().ok()) { Some(n) => n, None => return why() } };
     let Some(common) = git(root, &["rev-parse", "--path-format=absolute", "--git-common-dir"], None) else { return why() };
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let dir = PathBuf::from(common).join(format!("herdr-projects-delete-{}-{stamp}", std::process::id()));
@@ -30,11 +31,13 @@ pub fn drop_forced(root: &Path, branch: &str, tip: &str) -> Option<&'static str>
     // git no value to compare (all zeros), so the hook then reads the branch itself: at "prepared" git holds it (and
     // packed-refs before it), so what it reads is what goes. A branch with no value there is nothing lost.
     let back = if n == 0 { "unset GIT_CONFIG_COUNT".to_string() } else { format!("GIT_CONFIG_COUNT={n}; export GIT_CONFIG_COUNT") };
-    let script = format!("#!/bin/sh\nin=$(cat; echo x); in=${{in%x}}\nunset GIT_CONFIG_KEY_{n} GIT_CONFIG_VALUE_{n}; {back}\nown=$(git rev-parse --path-format=absolute --git-path hooks/reference-transaction </dev/null) || exit 1\nif [ -x \"$own\" ]; then printf '%s' \"$in\" | \"$own\" \"$@\" || exit $?; fi\n[ \"$1\" = prepared ] || exit 0\nprintf '%s' \"$in\" | while read -r old new ref; do now=$(git rev-parse --verify -q \"$ref\" </dev/null) || continue; [ \"$now\" = {tip} ] || exit 1; done || exit 1\n");
+    let script = format!("#!/bin/sh\n[ \"$1\" = herdr-projects-can-run ] && exit 0\nin=$(cat; echo x); in=${{in%x}}\nunset GIT_CONFIG_KEY_{n} GIT_CONFIG_VALUE_{n}; {back}\nown=$(git rev-parse --path-format=absolute --git-path hooks/reference-transaction </dev/null) || exit 1\nif [ -x \"$own\" ]; then printf '%s' \"$in\" | \"$own\" \"$@\" || exit $?; fi\n[ \"$1\" = prepared ] || exit 0\nprintf '%s' \"$in\" | while read -r old new ref; do now=$(git rev-parse --verify -q \"$ref\" </dev/null) || continue; [ \"$now\" = {tip} ] || exit 1; done || exit 1\n");
     let hook = dir.join("reference-transaction");
     let made = { use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt}; fs::DirBuilder::new().mode(0o700).create(&dir).and_then(|_| fs::OpenOptions::new().write(true).create_new(true).mode(0o700).open(&hook)).and_then(|mut f| std::io::Write::write_all(&mut f, script.as_bytes())) };
-    // A setting of the caller's that wins over ours (its own `-c core.hooksPath`) would leave the delete unchecked: kept.
-    let in_use = made.is_ok() && git(root, &["config", "--get", "core.hooksPath"], ours).is_some_and(|p| p == dir.as_os_str());
+    // A hook git cannot run (a git dir on a noexec mount: git then skips it without a word) or a setting of the caller's
+    // that wins over ours (its own `-c core.hooksPath`) would leave the delete unchecked: kept.
+    let runs = made.is_ok() && Command::new(&hook).arg("herdr-projects-can-run").stdin(Stdio::null()).status().is_ok_and(|s| s.success());
+    let in_use = runs && git(root, &["config", "--get", "core.hooksPath"], ours).is_some_and(|p| p == dir.as_os_str());
     let gone = in_use && git(root, &["branch", "-D", branch], ours).is_some();
     let _ = fs::remove_dir_all(&dir);
     if gone { None } else { why() }

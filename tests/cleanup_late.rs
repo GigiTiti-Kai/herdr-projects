@@ -256,3 +256,23 @@ fn the_forced_delete_writes_none_of_gits_settings_down_and_the_repos_own_hook_ha
     assert!(!seen.contains("herdr-projects-delete-"), "nothing of it others can read: {seen}");
     git(&w.root, &["config", "--unset", "core.hooksPath"]);
 }
+
+#[test]
+fn a_count_of_gits_settings_with_a_blank_before_it_is_read_as_git_reads_it_and_the_hooks_it_names_still_say_no() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = world();
+    git(&w.root, &["branch", "late-z"]);
+    let tip = git(&w.root, &["rev-parse", "refs/heads/late-z"]);
+    let hooks = w.base.join("their-hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    std::fs::write(hooks.join("reference-transaction"), format!("#!/bin/sh\ntouch \"{}\"\n[ \"$1\" = prepared ] && exit 1\nexit 0\n", w.base.join("theirs-ran").display())).unwrap();
+    std::fs::set_permissions(hooks.join("reference-transaction"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    // git takes " 1" as one setting: their hooks folder
+    let set = [("GIT_CONFIG_COUNT", " 1".to_string()), ("GIT_CONFIG_KEY_0", "core.hooksPath".into()), ("GIT_CONFIG_VALUE_0", hooks.display().to_string())];
+    for (k, v) in &set { unsafe { std::env::set_var(k, v) }; }
+    let said = sw::land::branch_drop::drop_forced(&w.root, "late-z", &tip);
+    for (k, _) in &set { unsafe { std::env::remove_var(k) }; }
+    assert_eq!(said, Some("not merged yet"));
+    assert_eq!(git(&w.root, &["rev-parse", "refs/heads/late-z"]), tip);
+    assert!(w.base.join("theirs-ran").exists());
+}
