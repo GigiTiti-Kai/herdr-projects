@@ -142,7 +142,7 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     // Its own HEAD, as first seen: a commit off the branch (a detached HEAD) or a rebase or bisect under way keeps it too.
     let head = |w: &str| git_out(Path::new(w), &["rev-parse", "--verify", "-q", "HEAD"]).unwrap_or_default();
     let head0 = head(wt);
-    let late = || moved() || unheld() || head(wt) != head0 || git_out(Path::new(wt), &["rev-parse", "--absolute-git-dir"]).map(|d| mid_op(&[d.into()], "")).unwrap_or(true);
+    let late = || moved() || unheld() || head(wt) != head0 || git_out(Path::new(wt), &["rev-parse", "--absolute-git-dir"]).map(|d| super::branch_drop::mid_op(&[d.into()], "")).unwrap_or(true);
     let arrived = || format!("{wt_short} (new work arrived during clean-up)");
     let mut ends = Ended::default();
     if !wt.is_empty() && Path::new(wt).exists() {
@@ -159,24 +159,24 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
         if !flow::git::dirty(Path::new(wt)).is_empty() { return keep(format!("{wt_short} (uncommitted changes)")); }
         if late() { return keep(arrived()); }
         ends = super::cleanup_ends::before_removal(t); // what it left running from its folders goes first
-        // Ending that takes a while: one more look after it. A worktree goes with no compare in git, so the last look for
-        // new work is right before the call that removes it (false: kept). A commit after that is still on the branch.
+        // Ending that takes a while: one more look after it. From that look until the worktree is gone its HEAD is held
+        // (branch_drop.rs): no commit or checkout in it moves it meanwhile, so what the look saw is what goes.
         if !flow::git::dirty(Path::new(wt)).is_empty() { return Cleanup { ends, ..keep(format!("{wt_short} (uncommitted changes)")) }; }
-        let removed = (|| -> crate::err::Res<bool> {
+        let held = git_out(Path::new(wt), &["rev-parse", "--absolute-git-dir"]).ok().and_then(|d| super::branch_drop::hold(&[d.into()]));
+        if held.is_none() || late() { drop(held); return Cleanup { ends, ..keep(arrived()) }; }
+        let removed = (|| -> crate::err::Res<()> {
             match (&api, link.b("ownsWorkspace")) {
                 (Some(api), true) => {
                     // `herdr worktree remove` also closes its workspace. If the human closed the workspace, reopen it first.
-                    let reopen = !matches!(&ws, Some(w) if w.at("worktree").s("checkout_path") == wt);
-                    let target = if reopen { flow::spaces::opening_worktree(api, &root, || api.worktree_open(&root.display().to_string(), wt, ""))?.at("workspace").t("workspace_id") } else { ws.as_ref().map(|w| w.t("workspace_id")).unwrap_or_default() };
-                    if late() { if reopen { let _ = api.workspace_close(&target); } return Ok(false); }
+                    let target = match &ws { Some(w) if w.at("worktree").s("checkout_path") == wt => w.t("workspace_id"), _ => flow::spaces::opening_worktree(api, &root, || api.worktree_open(&root.display().to_string(), wt, ""))?.at("workspace").t("workspace_id") };
                     api.worktree_remove(&target, false)?;
                 }
-                _ => { close_space(); if late() { return Ok(false); } git_out(&root, &["worktree", "remove", wt])?; }
+                _ => { close_space(); git_out(&root, &["worktree", "remove", wt])?; }
             }
-            Ok(true)
+            Ok(())
         })();
-        if let Ok(false) = removed { return Cleanup { ends, ..keep(arrived()) }; }
-        if let Err(e) = removed { if Path::new(wt).exists() && late() { return Cleanup { ends, ..keep(arrived()) }; } if git_out(&root, &["worktree", "remove", wt]).is_err() { return Cleanup { ends, ..keep(format!("{wt_short} ({})", e.msg.lines().next().unwrap_or("could not be removed"))) }; } }
+        if let Err(e) = removed { if git_out(&root, &["worktree", "remove", wt]).is_err() { drop(held); return Cleanup { ends, ..keep(format!("{wt_short} ({})", e.msg.lines().next().unwrap_or("could not be removed"))) }; } }
+        drop(held);
         let _ = git_out(&root, &["worktree", "prune"]);
         // git removed the checkout, herdr did not: its space is still there, or herdr does not say.
         if let (Some(api), true, true) = (&api, link.b("ownsWorkspace"), link.b("workspace")) {
@@ -190,28 +190,13 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     let (moved_on, unmerged) = (format!("branch {b} (new work arrived during clean-up)"), format!("branch {b} (not merged yet)"));
     if !t.b("branch") {}
     else if (o.delete_branch == "always" || spent) && tip.chars().any(|c| c != '0') { // all zeros would be no compare at all
-        // Forced, so only while it still is the tip first seen: git compares as it deletes, and a commit since keeps it.
-        // As `git branch -D`: never one checked out, rebased or bisected in any worktree (an error counts as one), and
-        // its settings go with it.
-        let common = || git_out(&root, &["rev-parse", "--path-format=absolute", "--git-common-dir"]).map(std::path::PathBuf::from);
-        let busy = || common().map(|c| mid_op(&std::iter::once(c.clone()).chain(std::fs::read_dir(c.join("worktrees")).into_iter().flatten().flatten().map(|e| e.path())).collect::<Vec<_>>(), b)).unwrap_or(true);
-        let held = || busy() || git_out(&root, &["worktree", "list", "--porcelain"]).map(|l| l.lines().any(|l| l == format!("branch {r}"))).unwrap_or(true);
-        if held() { kept.push(if tip_of() != tip { moved_on } else { unmerged }); }
-        else if git_out(&root, &["update-ref", "--no-deref", "-d", &r, &tip]).is_err() { kept.push(moved_on); }
-        // Checked out or rebased in the moment between that look and the delete: it comes back as it was. After the delete
-        // nothing can check it out any more.
-        else if held() { let _ = git_out(&root, &["update-ref", &r, &tip, ""]); kept.push(unmerged); }
-        else { let _ = git_out(&root, &["config", "--remove-section", &format!("branch.{b}")]); }
+        // Forced: only while it still is the tip first seen, so a commit since keeps it (branch_drop.rs).
+        if let Some(why) = super::branch_drop::drop_forced(&root, b, &tip) { kept.push(format!("branch {b} ({why})")); }
     }
     else if tip_of() != tip { kept.push(moved_on); }
     // Not forced: `-d` itself refuses what is not merged, as the tip stands when it deletes.
     else if git_out(&root, &["rev-parse", "--verify", &r]).is_ok() && git_out(&root, &["branch", "-d", b]).is_err() { kept.push(unmerged); }
     Cleanup { kept, ends, ..Default::default() }
-}
-/// A rebase or a bisect under way in one of these git folders: of `branch`, or of anything when it is empty.
-fn mid_op(dirs: &[std::path::PathBuf], branch: &str) -> bool {
-    let ours = |l: &str| branch.is_empty() || l.trim() == branch || l.trim() == format!("refs/heads/{branch}");
-    dirs.iter().any(|d| ["rebase-merge/head-name", "rebase-merge/update-refs", "rebase-apply/head-name", "BISECT_START"].iter().any(|f| std::fs::read_to_string(d.join(f)).is_ok_and(|s| s.lines().any(ours))))
 }
 /// After landing: remove the leftovers when that is safe, and say where they are when it is not. A task that ended with
 /// nothing to land is tidied the same way, only its branch is deleted just when git calls it merged.
