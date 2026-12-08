@@ -79,9 +79,10 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
         let base = if t.at("link").b("agent") { t.at("link").t("agent") } else { format!("sw-task-{}", t.t("n")) };
         let mut name: String = format!("{base}-r").chars().take(32).collect();
         if taken.contains(&name) { name = format!("{}-{:04}", name.chars().take(27).collect::<String>(), now() % 10000); }
+        // A turn-end report from before this try is from one that was cut off: one stamped before this time (a hook that
+        // was slow to write it), or numbered up to this number (its time can be later when the wall clock steps back
+        // between two tries, as under load on WSL).
         let started_at = now();
-        // A turn-end report numbered up to this is from a try of this review that was cut off. Its number, not its time:
-        // the wall clock can step back between two tries (seen under load on WSL).
         let seq_at_start = get(id).map(|c| c.i("eventSeq")).unwrap_or(0);
         let x = launch_extras(&t, "reviewer", &rkind, round, "", None)?;
         let hosted = crate::hosted::is(&t);
@@ -136,7 +137,7 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
             if held_since.is_none() && until.is_some_and(|u| now() > u) { error = timed_out("review", ch); break; }
             let cur = get(id).ok_or("the task is gone")?;
             // The reviewer's own turn-end report for this round, and still no verdict: the review failed, at once.
-            let rev = pending_events(&cur).into_iter().find(|e| e.s("role") == "reviewer" && e.i("round") == round && !e.b("side") && e.i("n") > seq_at_start && !waited.contains(&e.i("n")));
+            let rev = pending_events(&cur).into_iter().find(|e| e.s("role") == "reviewer" && e.i("round") == round && !e.b("side") && e.i("n") > seq_at_start && e.i("at") >= started_at && !waited.contains(&e.i("n")));
             if let Some(r) = &rev { if r.b("session") && !cur.b("reviewSession") { let s = r.t("session"); let _ = update_wait(id, 10000, |t| { t.put("reviewSession", s.clone()); Ok(Change::Write) }); } }
             if let (Some(r), true) = (&rev, sent) {
                 sleep(every.min(1500));

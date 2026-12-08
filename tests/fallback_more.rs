@@ -202,3 +202,16 @@ fn a_cut_off_reviewers_report_is_not_the_next_reviewers_also_when_the_wall_clock
     assert_eq!(reviewer_starts(&w), vec!["codex", "codex", "claude", "pi"]);
     assert_eq!(handover_line(&handovers(&t)[1]), "pi took over the review from claude: its model is not available");
 }
+
+#[test]
+fn a_cut_off_reviewers_report_written_late_is_not_the_next_reviewers() {
+    let w = cut_world("30", json!({ "reviewer.fallback": "claude, pi" }));
+    // codex's second report is stamped at its turn's end but written only once claude's turn started (its hook waited)
+    w.script(json!({ "worker": [work()], "reviewer": [{ "ends": "codex-at-capacity", "hook": true }, { "ends": "codex-at-capacity", "hook": true, "reportLate": true }, { "ends": "claude-model-not-found" }, pass()] }));
+    let id = w.add("Hook is late");
+    delegate(&id);
+    let mut t = settle(&id);
+    for _ in 0..3 { if t.s("stage") != "approval" { t = settle(&id); } }
+    assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
+    assert_eq!(reviewer_starts(&w), vec!["codex", "codex", "claude", "pi"], "claude reviewed once: codex's late report was not taken for its own");
+}

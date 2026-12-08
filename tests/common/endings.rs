@@ -55,10 +55,22 @@ pub fn end_turn(f: &F, pi: usize, prompt: &str, step: &Value) {
     let says = match kind.as_str() { "codex" => json!({ "thread-id": id, "input-messages": [first] }), "claude" => json!({ "session_id": id, "transcript_path": file.display().to_string() }), _ => json!({ "transcript_path": file.display().to_string() }) };
     // `reportAhead` (ms): the board stamps the report this far ahead of the clock it reads next, as when the wall clock
     // steps back right after it (seen under load on WSL). Only on a test's real clock: the clock is the real one after.
+    // `reportLate`: written only when the next agent's turn starts (its hook waited for the task: late_reports).
+    if step.b("reportLate") { super::herdr::arr(&mut f.st.borrow_mut(), "lateReports").push(json!([first, says])); return; }
     let ahead = step.i("reportAhead");
     if ahead > 0 { sw::clock::set(Some(sw::clock::now() + ahead)); }
     report(&first, says);
     if ahead > 0 { sw::clock::set(None); }
+}
+/// The reports a `reportLate` step kept back, written now, stamped 5s ago: when the hook started, before the board
+/// started the next agent (5s, not the real stamp: a wall clock that steps back meanwhile would make it later).
+pub fn late_reports(f: &F) {
+    let late = f.st.borrow_mut()["lateReports"].take();
+    for r in late.as_array().cloned().unwrap_or_default() {
+        sw::clock::set(Some(sw::clock::now() - 5000));
+        report(r[0].as_str().unwrap_or(""), r[1].clone());
+        sw::clock::set(None);
+    }
 }
 /// A Codex sub-agent the agent started (a review's `/root/check_plans`) ending its own turn: its conversation, which
 /// names its parent and carries the agent's first prompt along, and its turn-end report, the parent's notify hook run

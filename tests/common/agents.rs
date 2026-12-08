@@ -169,6 +169,7 @@ pub fn play(f: &F, pi: usize, prompt: &str) {
         arr(&mut st["panes"][pi]["agent"], "prompts").push(json!(prompt));
         F::bump(&mut st, pi, "working", false);
     }
+    super::endings::late_reports(f);
     run(f, pi, prompt, step);
 }
 fn run(f: &F, pi: usize, prompt: &str, step: Value) {
