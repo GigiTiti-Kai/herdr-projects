@@ -210,9 +210,10 @@ fn a_forced_branch_delete_after_its_last_look_takes_only_the_tip_that_look_saw_a
     assert_eq!(drop(&c), Some("not merged yet"));
     assert_eq!(git(&w.root, &["rev-parse", "refs/heads/late-x"]), c);
     assert!(read(&w.base.join("own-saw")).contains("refs/heads/late-x"), "it was handed what git deletes");
-    // also when it hands the say to another hook of the repo (`git hook run`)
-    let other = w.root.join(".git/hooks/ref-deny");
-    std::fs::write(&own, "#!/bin/sh\nexec git hook run ref-deny -- \"$@\"\n").unwrap();
+    // also when it hands the say to another hook of the repo (`git hook run`; a hook name git knows, as newer git runs
+    // no other)
+    let other = w.root.join(".git/hooks/pre-applypatch");
+    std::fs::write(&own, "#!/bin/sh\nexec git hook run pre-applypatch -- \"$@\"\n").unwrap();
     std::fs::write(&other, format!("#!/bin/sh\ntouch \"{}\"\n[ \"$1\" = prepared ] && exit 1\nexit 0\n", w.base.join("other-ran").display())).unwrap();
     { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o755)).unwrap(); }
     assert_eq!(drop(&c), Some("not merged yet"));
