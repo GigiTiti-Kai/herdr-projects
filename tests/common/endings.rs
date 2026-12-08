@@ -53,7 +53,12 @@ pub fn end_turn(f: &F, pi: usize, prompt: &str, step: &Value) {
     if !step.b("hook") { return; }
     let first = a.arr("prompts").first().map(text).unwrap_or_default();
     let says = match kind.as_str() { "codex" => json!({ "thread-id": id, "input-messages": [first] }), "claude" => json!({ "session_id": id, "transcript_path": file.display().to_string() }), _ => json!({ "transcript_path": file.display().to_string() }) };
+    // `reportAhead` (ms): the board stamps the report this far ahead of the clock it reads next, as when the wall clock
+    // steps back right after it (seen under load on WSL). Only on a test's real clock: the clock is the real one after.
+    let ahead = step.i("reportAhead");
+    if ahead > 0 { sw::clock::set(Some(sw::clock::now() + ahead)); }
     report(&first, says);
+    if ahead > 0 { sw::clock::set(None); }
 }
 /// A Codex sub-agent the agent started (a review's `/root/check_plans`) ending its own turn: its conversation, which
 /// names its parent and carries the agent's first prompt along, and its turn-end report, the parent's notify hook run

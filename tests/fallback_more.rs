@@ -186,3 +186,19 @@ fn the_reviewer_the_boards_own_tries_first_then_the_next_on_reviewer_fallback_an
     assert_eq!(held.at("fallbacks").s("reviewerLeft"), "reviewer.fallback: nobody left to take over (claude was on it already; pi was on it already)");
     assert_eq!(handovers(&held).len(), 2);
 }
+
+#[test]
+fn a_cut_off_reviewers_report_is_not_the_next_reviewers_also_when_the_wall_clock_stepped_back_after_it() {
+    let w = cut_world("30", json!({ "reviewer.fallback": "claude, pi" }));
+    // codex's second report is stamped 3s ahead of what the board reads next, so claude starts "before" it; claude's
+    // own turn ends with no verdict and no report, in its model's error.
+    w.script(json!({ "worker": [work()], "reviewer": [{ "ends": "codex-at-capacity", "hook": true }, { "ends": "codex-at-capacity", "hook": true, "reportAhead": 3000 }, { "ends": "claude-model-not-found" }, pass()] }));
+    let id = w.add("Clock steps back");
+    delegate(&id);
+    let mut t = settle(&id);
+    for _ in 0..3 { if t.s("stage") != "approval" { t = settle(&id); } }
+    assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
+    // codex's report taken for claude's would read as "finished without a verdict", and claude would review again
+    assert_eq!(reviewer_starts(&w), vec!["codex", "codex", "claude", "pi"]);
+    assert_eq!(handover_line(&handovers(&t)[1]), "pi took over the review from claude: its model is not available");
+}
