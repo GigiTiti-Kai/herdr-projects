@@ -31,9 +31,10 @@ pub fn drop_branch(root: &Path, branch: &str, tip: &str, force: bool) -> Option<
     // The hook first puts git's settings back as they were (so the repo's own hook, and a `git hook run` in it, find
     // the repo's own hooks), runs the repo's own hook as git would, and its no stops the delete. `git branch` hands
     // git no value to compare (all zeros), so the hook then reads the branch itself: at "prepared" git holds it (and
-    // packed-refs before it), so what it reads is what goes. A branch with no value there is nothing lost.
+    // packed-refs before it), so what it reads is what goes. A branch with no value there (git says 1) is nothing lost;
+    // a read that fails otherwise stops the delete.
     let back = if n == 0 { "unset GIT_CONFIG_COUNT".to_string() } else { format!("GIT_CONFIG_COUNT={n}; export GIT_CONFIG_COUNT") };
-    let script = format!("#!/bin/sh\n[ \"$1\" = herdr-projects-can-run ] && exit 0\nin=$(cat; echo x); in=${{in%x}}\nunset GIT_CONFIG_KEY_{n} GIT_CONFIG_VALUE_{n}; {back}\nown=$(git rev-parse --path-format=absolute --git-path hooks/reference-transaction </dev/null) || exit 1\nif [ -x \"$own\" ]; then printf '%s' \"$in\" | \"$own\" \"$@\" || exit $?; fi\n[ \"$1\" = prepared ] || exit 0\nprintf '%s' \"$in\" | while read -r old new ref; do now=$(git rev-parse --verify -q \"$ref\" </dev/null) || continue; [ \"$now\" = {tip} ] || exit 1; done || exit 1\n");
+    let script = format!("#!/bin/sh\n[ \"$1\" = herdr-projects-can-run ] && exit 0\nin=$(cat; echo x); in=${{in%x}}\nunset GIT_CONFIG_KEY_{n} GIT_CONFIG_VALUE_{n}; {back}\nown=$(git rev-parse --path-format=absolute --git-path hooks/reference-transaction </dev/null) || exit 1\nif [ -x \"$own\" ]; then printf '%s' \"$in\" | \"$own\" \"$@\" || exit $?; fi\n[ \"$1\" = prepared ] || exit 0\nprintf '%s' \"$in\" | while read -r old new ref; do now=$(git rev-parse --verify -q \"$ref\" </dev/null); rc=$?; [ $rc = 1 ] && continue; [ $rc = 0 ] && [ \"$now\" = {tip} ] || exit 1; done || exit 1\n");
     let hook = dir.join("reference-transaction");
     let made = { use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt}; fs::DirBuilder::new().mode(0o700).create(&dir).and_then(|_| fs::OpenOptions::new().write(true).create_new(true).mode(0o700).open(&hook)).and_then(|mut f| std::io::Write::write_all(&mut f, script.as_bytes())) };
     // A hook git cannot run (a git dir on a noexec mount: git then skips it without a word) or a setting of the caller's
