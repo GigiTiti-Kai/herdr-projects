@@ -29,10 +29,15 @@ pub fn mid_op(dirs: &[PathBuf], branch: &str) -> bool {
 pub fn drop_forced(root: &Path, branch: &str, tip: &str) -> Option<&'static str> {
     let r = format!("refs/heads/{branch}");
     let why = || Some(if git_out(root, &["rev-parse", "--verify", "-q", &r]).ok().as_deref() != Some(tip) { "new work arrived during clean-up" } else { "not merged yet" });
+    if !tip.chars().any(|c| c != '0') { return why(); } // empty or all zeros: git would delete with no compare at all
     let Some(dirs) = git_dirs(root) else { return why() };
-    let Some(_held) = hold(&dirs) else { return why() };
-    if mid_op(&dirs, branch) || git_out(root, &["worktree", "list", "--porcelain"]).map(|l| l.lines().any(|l| l == format!("branch {r}"))).unwrap_or(true) { return why(); }
-    if git_out(root, &["update-ref", "--no-deref", "-d", &r, tip]).is_err() { return why(); }
+    // Held as briefly as git holds it, one git command long: git waits a moment (core.filesRefLockTimeout) for a HEAD
+    // it finds held, so a commit or a switch elsewhere just waits. Its HEAD file says what a worktree has out.
+    let held = hold(&dirs);
+    let out = |d: &PathBuf| std::fs::read_to_string(d.join("HEAD")).map(|h| h.trim() == format!("ref: {r}")).unwrap_or(true);
+    let gone = held.is_some() && !dirs.iter().any(out) && !mid_op(&dirs, branch) && git_out(root, &["update-ref", "--no-deref", "-d", &r, tip]).is_ok();
+    drop(held);
+    if !gone { return why(); }
     let _ = git_out(root, &["config", "--remove-section", &format!("branch.{branch}")]);
     None
 }
