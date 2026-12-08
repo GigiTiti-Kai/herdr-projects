@@ -139,12 +139,13 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     // Work merged outside the board: its worktree's HEAD was seen on main (finish/landed.rs). One that is another
     // commit since (its teardown's, the agent's) is kept, as a branch that moved is. No other task's.
     let unheld = || t.b("mergedOutside") && git_out(Path::new(wt), &["rev-parse", "--verify", "-q", "HEAD"]).ok().as_deref() != Some(t.s("mergedOutside"));
+    let late = || moved() || unheld();
+    let arrived = || format!("{wt_short} (new work arrived during clean-up)");
     let mut ends = Ended::default();
     if !wt.is_empty() && Path::new(wt).exists() {
         if t.at("plan").b("locked") { crate::plan::lock::unlock(t); } // read-only while its plan waited: a worktree that cannot be written cannot be removed
         if !flow::git::dirty(Path::new(wt)).is_empty() { return keep(format!("{wt_short} (uncommitted changes)")); }
-        if moved() { return keep(format!("{wt_short} (new work arrived during clean-up)")); }
-        if unheld() { return keep(format!("{wt_short} (new work arrived during clean-up)")); }
+        if late() { return keep(arrived()); }
         if o.keep_unmerged && t.b("branch") && !spent { return keep(format!("{wt_short} (unmerged work on {})", t.s("branch"))); }
         let teardown = command_of(&setting("workspace.teardown", Some(t)));
         if !teardown.is_empty() {
@@ -153,9 +154,11 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
         }
         if in_use() { return used(); }
         if !flow::git::dirty(Path::new(wt)).is_empty() { return keep(format!("{wt_short} (uncommitted changes)")); }
-        if moved() { return keep(format!("{wt_short} (new work arrived during clean-up)")); }
-        if unheld() { return keep(format!("{wt_short} (new work arrived during clean-up)")); }
+        if late() { return keep(arrived()); }
         ends = super::cleanup_ends::before_removal(t); // what it left running from its folders goes first
+        // Ending that takes a while: one more look right before the worktree goes. A commit after it is still on the branch.
+        if !flow::git::dirty(Path::new(wt)).is_empty() { return Cleanup { ends, ..keep(format!("{wt_short} (uncommitted changes)")) }; }
+        if late() { return Cleanup { ends, ..keep(arrived()) }; }
         let removed = (|| -> crate::err::Res<()> {
             match (&api, link.b("ownsWorkspace")) {
                 (Some(api), true) => {
@@ -167,7 +170,7 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
             }
             Ok(())
         })();
-        if let Err(e) = removed { if git_out(&root, &["worktree", "remove", wt]).is_err() { return Cleanup { ends, ..keep(format!("{wt_short} ({})", e.msg.lines().next().unwrap_or("could not be removed"))) }; } }
+        if let Err(e) = removed { if late() { return Cleanup { ends, ..keep(arrived()) }; } if git_out(&root, &["worktree", "remove", wt]).is_err() { return Cleanup { ends, ..keep(format!("{wt_short} ({})", e.msg.lines().next().unwrap_or("could not be removed"))) }; } }
         let _ = git_out(&root, &["worktree", "prune"]);
         // git removed the checkout, herdr did not: its space is still there, or herdr does not say.
         if let (Some(api), true, true) = (&api, link.b("ownsWorkspace"), link.b("workspace")) {
@@ -177,11 +180,19 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     } else if in_use() { return used(); } else if !close_space() { return stuck(); }
     if let Some(api) = &api { flow::spaces::close_repo_space(api, &root); }
     let mut kept = vec![];
-    if t.b("branch") && tip_of() != tip { kept.push(format!("branch {} (new work arrived during clean-up)", t.s("branch"))); }
-    else if t.b("branch") && git_out(&root, &["rev-parse", "--verify", &format!("refs/heads/{}", t.s("branch"))]).is_ok() {
-        let flag = if o.delete_branch == "always" || spent { "-D" } else { "-d" };
-        if git_out(&root, &["branch", flag, t.s("branch")]).is_err() { kept.push(format!("branch {} (not merged yet)", t.s("branch"))); }
+    let (b, r) = (t.s("branch"), format!("refs/heads/{}", t.s("branch")));
+    let (moved_on, unmerged) = (format!("branch {b} (new work arrived during clean-up)"), format!("branch {b} (not merged yet)"));
+    if !t.b("branch") {}
+    else if (o.delete_branch == "always" || spent) && !tip.is_empty() {
+        // Forced, so only while it still is the tip first seen: git compares as it deletes, and a commit since keeps it.
+        // As `git branch -D`: never one checked out (an error counts as checked out), and its settings go with it.
+        if git_out(&root, &["for-each-ref", "--format=%(worktreepath)", &r]).map(|p| !p.is_empty()).unwrap_or(true) { kept.push(unmerged); }
+        else if git_out(&root, &["update-ref", "--no-deref", "-d", &r, &tip]).is_err() { kept.push(moved_on); }
+        else { let _ = git_out(&root, &["config", "--remove-section", &format!("branch.{b}")]); }
     }
+    else if tip_of() != tip { kept.push(moved_on); }
+    // Not forced: `-d` itself refuses what is not merged, as the tip stands when it deletes.
+    else if git_out(&root, &["rev-parse", "--verify", &r]).is_ok() && git_out(&root, &["branch", "-d", b]).is_err() { kept.push(unmerged); }
     Cleanup { kept, ends, ..Default::default() }
 }
 /// After landing: remove the leftovers when that is safe, and say where they are when it is not. A task that ended with
