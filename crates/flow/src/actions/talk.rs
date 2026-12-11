@@ -28,6 +28,15 @@ pub fn reply(id: &str, text: &str, by: &str) -> Res<Said> {
 pub fn tracked_reply(t: &Task, text: &str, by: &Result<Obj, String>) -> Res<Said> { answer_to(t.s("id"), text, by, "") }
 /// The board's reply box on such a row: held to the question it was opened on (`asked`, update/answer.rs).
 pub fn answered(id: &str, text: &str, asked: &str) -> Res<Said> { answer_to(id, text, &Err("you".into()), asked) }
+/// From another machine (its `tell`, its board's reply box): never from an agent of the board's or an autopilot turn
+/// there, nor from a caller that machine could not name; a seat answers as that seat, anyone else as the human.
+pub fn answered_far(id: &str, text: &str, req: &Value) -> Res<Said> {
+    let c = req.at("caller");
+    if req.b("autopilot") || c.b("agent") { crate::fail!("{id} asks the human: an agent of the board's does not answer for them. Nothing was sent."); }
+    if c.b("unknown") { crate::fail!("{id}: who sent this is not known ({}), and an answer is the human's. Nothing was done.", c.s("unknown")); }
+    let by = if c.at("seat").is_object() { Ok(obj(c.at("seat").clone())) } else { Err("you".to_string()) };
+    answer_to(id, text, &by, req.s("asked"))
+}
 fn answer_to(id: &str, text: &str, by: &Result<Obj, String>, asked: &str) -> Res<Said> {
     let t = crate::actions::track::change::answer_now(id, text, by, asked)?;
     let id = t.t("id");

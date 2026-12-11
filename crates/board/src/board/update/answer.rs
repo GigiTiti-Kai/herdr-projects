@@ -13,7 +13,7 @@ pub fn asked(r: &Obj) -> String { let q = r.at("tracking").at("question"); if q.
 /// an answer is held to is the one that row shows; once words are begun, it holds still.
 pub fn follow(s: &mut State) {
     if !s.reply || (s.reply_asked_for == s.reply_id && !s.value().trim().is_empty()) { return; }
-    s.reply_asked = s.items.iter().find(|r| r.s("id") == s.reply_id).map(|r| asked(r)).unwrap_or_default();
+    s.reply_asked = s.items.iter().find(|r| r.s("id") == s.reply_id).map(|r| asked(r)).unwrap_or_else(|| "none".into());
     s.reply_asked_for = s.reply_id.clone();
 }
 /// What words put away for `to` were held to, to come back with them.

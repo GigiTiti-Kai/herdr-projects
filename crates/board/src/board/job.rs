@@ -100,10 +100,9 @@ pub enum Then {
     Archived(String),
     /// A task left the list (archived, or restored out of the archive): the message says where the selection went.
     Left(String),
-    /// Nothing was sent: the words go back into the box, or are put away when the box has others by now.
-    Unsent { text: String, to: String },
-    /// An answer refused: the question its row asks now (update/answer.rs), which the words back in the box are held to.
-    Asked { id: String, now: String },
+    /// Nothing was sent: the words go back into the box, or are put away when the box has others by now. An answer
+    /// refused (update/answer.rs): `asked`, the question its row asks now, which the words are held to from then on.
+    Unsent { text: String, to: String, asked: String },
     /// The board is in herdr's popup and an agent was opened: it closes.
     Leave,
     /// This terminal becomes the agent's until you detach (outside a herdr client, or another machine's agent on an
@@ -156,8 +155,8 @@ pub fn run(job: Job) -> Done {
     let (about, kind) = (job.about(), job.kind());
     let mut d = run_one(job);
     d.about = about; d.kind = kind; d.seen = super::data::reads_started();
-    if !d.ok { if let Some((text, to)) = unsent { d.then.push(Then::Unsent { text, to }); } }
-    if let Some(id) = answered.filter(|_| !d.ok) { let now = crate::store::tasks::get(&id).map(|t| super::update::answer::asked(&t)).unwrap_or_default(); d.then.push(Then::Asked { id, now }); }
+    let asked = answered.map(|id| crate::store::tasks::get(&id).map(|t| super::update::answer::asked(&t)).unwrap_or_else(|| "none".into())).unwrap_or_default();
+    if !d.ok { if let Some((text, to)) = unsent { d.then.push(Then::Unsent { text, to, asked }); } }
     d
 }
 fn run_one(job: Job) -> Done {

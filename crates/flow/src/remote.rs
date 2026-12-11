@@ -196,7 +196,7 @@ pub fn door_with(what: &str, req: &Value, bytes: &[u8]) -> Res<Value> {
                 "archive" => { archive::archive(&id)?; ok(format!("{id}: archived. ? has undo, and the archive.")) }
                 "restore" => { archive::restore(&id)?; ok(format!("{id}: restored")) }
                 "delegate" => { carried(&id, req)?; let d = start::delegate_with(&id, vec![], crate::after::Wait { now: req.b("now"), ..Default::default() })?; ok(format!("{id}: {}", crate::after::waiting_words(&d).map(|w| format!("it {w}")).unwrap_or_else(|| "an agent is on it".into()))) }
-                "tell" if crate::actions::track::tracked(&t) => ok(talk::answered(&id, &req.t("text"), req.s("asked"))?.msg), // a seat's own work: the human's answer, held to its question
+                "tell" if crate::actions::track::tracked(&t) => ok(talk::answered_far(&id, &req.t("text"), req)?.msg), // a seat's own work: the human's answer, held to its question
                 "tell" => { if !t.b("startedOnce") { carried(&id, req)?; } ok(talk::reply(&id, &req.t("text"), crate::status_words::who::YOU)?.msg) }
                 // From another machine's autopilot turn: never for a change to the repo's own settings file, never --anyway.
                 "approve" | "pilot-approve" if (req.b("autopilot") || req.s("action") == "pilot-approve") && (crate::autopilot::care::touches_repo_file(&t) || crate::autopilot::care::held_for_you(&t) || req.b("anyway")) => Ok(json!({ "ok": false, "msg": format!("{id}: refused in an autopilot wake: its change touches the repo's .herdr-projects.json (or it was --anyway): only the human says yes to that.") })),

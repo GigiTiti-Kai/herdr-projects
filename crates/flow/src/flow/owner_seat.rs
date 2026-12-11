@@ -25,6 +25,10 @@ pub fn who() -> Who {
     if let Err(why) = under(String::new()) { return Who::Unknown(why); }
     Who::Seat(obj(json!({ "machine": machine(), "socket": socket, "agent": a.t("agent"), "name": a.t("name"), "session": session, "pane": pane, "terminal": a.t("terminal_id") })))
 }
+/// Who sends a `tell` to another machine, for a seat's question there (actions/talk.rs: answered_far).
+pub fn far_caller(agent: bool) -> Value {
+    match who() { Who::Seat(o) => json!({ "agent": agent, "seat": o }), Who::Nobody(_) => json!({ "agent": agent }), Who::Unknown(why) => json!({ "agent": agent, "unknown": why }) }
+}
 /// The one who answers a row's question: a seat (never the one that asked, change.rs), or Err("you"), the human; refused
 /// while who runs it is not known.
 pub fn answerer(id: &str) -> crate::err::Res<Result<Obj, String>> {

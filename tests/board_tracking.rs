@@ -179,6 +179,11 @@ fn a_task_the_boards_own_agent_works_keeps_its_one_row() {
     let tell = sw::cli::tasks::command("tell", &sw::cli::flags::parse(&["tell".into(), asks.clone(), "A".into()]));
     common::pilot::in_pane(&w, "");
     assert!(tell.unwrap_err().msg.contains("an agent of the board's does not answer for them"));
+    // Nor from another machine: its tell says who sends it, and an agent's, an autopilot turn's or an unknown one's is refused.
+    let far = |extra: Value| sw::remote::door("do", &with(json!({ "action": "tell", "id": asks, "text": "A" }), extra)).map_err(|e| e.msg);
+    assert!(far(json!({ "caller": { "agent": true } })).unwrap_err().contains("an agent of the board's does not answer"));
+    assert!(far(json!({ "autopilot": true, "caller": {} })).unwrap_err().contains("an agent of the board's does not answer"));
+    assert!(far(json!({ "caller": { "agent": false, "unknown": "herdr does not answer" } })).unwrap_err().contains("is not known"));
     assert!(task(&asks).at("tracking").at("question").is_object() && task(&asks).at("tracking").at("answer").is_null());
 }
 

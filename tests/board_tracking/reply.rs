@@ -66,6 +66,23 @@ fn an_answer_typed_for_a_question_the_seat_has_since_replaced_is_refused_and_the
 }
 
 #[test]
+fn words_put_away_keep_their_question_when_the_board_closes_and_opens_again() {
+    let (w, id) = asked("どの幅で先に確認する？");
+    let mut b = open(&w.root, 40);
+    b.s.sel = id.clone(); b.load();
+    b.press(&["space"]); b.typed("狭い幅"); b.press(&["esc"]);
+    sw::board::run::prefs::save(&b.s);
+    ok("update", json!({ "op": op(), "id": id, "revision": 1, "question": question("色の確認を先にする？") }), &seat("1"));
+    // Another board, as after a close: space on the row takes the question it asks now, the words come back held to theirs.
+    let mut b = open(&w.root, 40);
+    b.s.sel = id.clone(); b.load();
+    b.press(&["space", "ctrl+z"]);
+    assert_eq!(b.s.value(), "狭い幅");
+    b.press(&["enter"]);
+    assert!(task(&id).at("tracking").at("answer").is_null());
+}
+
+#[test]
 fn moved_to_another_tracked_row_the_answer_is_held_to_that_rows_own_question() {
     let (w, a) = asked("どの幅で先に確認する？");
     let other = ok("open", with(waits(&w, "k2"), json!({ "question": question("色の確認を先にする？") })), &seat("1")).t("id");

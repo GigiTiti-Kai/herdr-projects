@@ -85,7 +85,8 @@ ending `Nothing was done.` (exit 1).
   claim at once at the same revision: one has it. The claim's answer has all that was kept (`tracking`), and the seat
   before changes it no more.
 - `answer`: the human's, from the board's reply box on its question (held to the question shown when the words were
-  begun: one asked since, or asked after words begun while it asked nothing, refuses them, the words kept), `tell`,
+  begun: one asked since, or asked after words begun while it asked nothing, refuses them, the words kept; on the web
+  board, to the question it asks when they are sent), `tell` (here or from another machine),
   or `track answer`. Never by the seat that asked, an agent or reviewer the board started, or an autopilot turn; and
   not while who runs it is not known (herdr does not answer, or the command does not run in the pane it names). A
   shell outside herdr is the human's: the board cannot tell it from an agent's that left herdr's variables out. The
