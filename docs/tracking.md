@@ -51,6 +51,7 @@ ending `Nothing was done.` (exit 1).
 - `op`: the caller's own id of this one operation, kept before it is sent. Sent again as it was (its answer lost), it
   answers as the first time and changes nothing; the same op with other words is refused. Every `open` is known so for
   good; another op among a row's last 16, and an older one carries an old revision, so it is refused, never done twice.
+  An op is known with its kind: the same op sent as another kind is refused.
 - `repo`: by its name on the board or its folder's absolute path. Never the folder it runs in: a chat seat's `~/chat`
   is no repo of the work's unless it is named.
 - `reason`: `ci_wait`, `handoff`, `resume_later`. `issue`: `https://github.com/OWNER/REPO/issues/N` only (no login in
@@ -77,17 +78,22 @@ ending `Nothing was done.` (exit 1).
   (`HERDR_PANE_ID`), by herdr's name for its conversation (`agent_session`), with the command under that pane's shell.
   One seat is one machine, herdr session, agent program and conversation; its pane is only where it was last.
 - `update`, `offer`, `done`: the seat that holds the row. `done` only once its finish conditions are all checked (with
-  a total, all of them): its seat ending, CI passing or a merge alone never makes it done.
+  a total, all of them, and never fewer than the row had): its seat ending, CI passing or a merge alone never makes it
+  done.
 - `claim`: the seat that holds it (back after a cut), or any seat once it is offered, or once herdr answered and its
   seat is gone. Not while its seat is there and offered nothing, and not while that is not known. Two seats that
   claim at once at the same revision: one has it. The claim's answer has all that was kept (`tracking`), and the seat
   before changes it no more.
-- `answer`: the human's, from the board's reply box on its question (held to the question it was opened on: one
-  asked anew since refuses it, the words kept), `tell`, or `track answer`; never by the seat that asked. The answer is
-  kept on the row; its seat gets it with its next answer (`answer`), and so does a seat that claims it.
+- `answer`: the human's, from the board's reply box on its question (held to the question shown when the words were
+  begun: one asked since, or asked after words begun while it asked nothing, refuses them, the words kept), `tell`,
+  or `track answer`. Never by the seat that asked, an agent or reviewer the board started, or an autopilot turn; and
+  not while who runs it is not known (herdr does not answer, or the command does not run in the pane it names). A
+  shell outside herdr is the human's: the board cannot tell it from an agent's that left herdr's variables out. The
+  answer is kept on the row; its seat gets it with its next answer (`answer`), and so does a seat that claims it.
 - From an agent or reviewer the board started: `{"id":"<its task>","managed":true}` and nothing written; the board
   tracks that task. In a coordinator's autopilot turn: refused.
-- The board's own ways stay off it: `delegate`, `stop`, `report` and `start` refuse a tracked row and name `track`;
+- The board's own ways stay off it: `delegate`, `stop`, `after`, `finish` (and the yes key) refuse a tracked row; `report`
+  and `start` refuse it and name `track`; a chat-only setting never makes it a chat; automations fire nothing for it;
   `archive`, `clear` and `close` touch only the row.
 
 ## In `list --json`

@@ -39,7 +39,8 @@ pub fn tracking(k: &mut Kit, c: &Ctx, r: &Obj) {
     // The question: every choice and what it leads to, whole, with the one recommended and who acts once it is answered.
     let q = tr.at("question");
     if q.is_object() {
-        let mut facts: Vec<(String, String)> = q.arr("choices").iter().map(|ch| (ch.t("label"), ch.t("result"))).collect();
+        let wide = q.arr("choices").iter().any(|ch| crate::text::width(ch.s("label")) > super::kit::LABEL - 1);
+        let mut facts: Vec<(String, String)> = q.arr("choices").iter().enumerate().map(|(n, ch)| if wide { ((n + 1).to_string(), format!("{}：{}", ch.s("label"), ch.s("result"))) } else { (ch.t("label"), ch.t("result")) }).collect();
         facts.push(("推奨".into(), format!("{} · {}", q.s("recommend"), q.s("why"))));
         facts.push(("回答後".into(), if q.b("after") { q.t("after") } else { format!("{}が続ける", crate::flow::owner_seat::words(tr.at("owner"))) }));
         let refs: Vec<(&str, String)> = facts.iter().map(|(a, b)| (a.as_str(), b.clone())).collect();

@@ -4,6 +4,7 @@
 use super::seats::{acted, sit};
 use super::*;
 use common::board::open;
+use sw::board::state::Row;
 
 fn question(ask: &str) -> Value {
     json!({ "ask": ask, "choices": [{ "label": "狭い幅", "result": "小さい画面で折返しを確認" }, { "label": "広い幅", "result": "一覧で一度に確認" }], "recommend": "狭い幅", "why": "折返しが起こる条件を先に試せる" })
@@ -57,10 +58,42 @@ fn an_answer_typed_for_a_question_the_seat_has_since_replaced_is_refused_and_the
     let shown = b.screen(140).join("\n");
     assert!(shown.contains("asks another question since you began your answer"), "{shown}");
     assert!(b.s.value().contains("狭い幅") || b.s.draft_away.is_some(), "the words are kept: {:?}", b.s.value());
-    // Opened again on the new question, the answer goes to it.
+    // Read again, the same words sent again from the same box: they answer the question it asks now.
+    b.press(&["enter"]);
+    let a = task(&id).at("tracking").at("answer").clone();
+    assert_eq!((a.s("ask"), a.s("text")), ("色の確認を先にする？", "狭い幅"), "{a:?}");
+    assert!(acted(&w).is_empty(), "{:?}", acted(&w));
+}
+
+#[test]
+fn moved_to_another_tracked_row_the_answer_is_held_to_that_rows_own_question() {
+    let (w, a) = asked("どの幅で先に確認する？");
+    let other = ok("open", with(waits(&w, "k2"), json!({ "question": question("色の確認を先にする？") })), &seat("1")).t("id");
+    let mut b = open(&w.root, 40);
+    b.s.sel = a.clone(); b.load();
+    b.press(&["space"]);
+    let ids: Vec<String> = b.s.rows.iter().filter_map(|r| if let Row::Rec(o) = r { Some(o.t("id")) } else { None }).collect();
+    let at = |x: &String| ids.iter().position(|i| i == x).unwrap();
+    b.press(&[if at(&other) > at(&a) { "down" } else { "up" }]);
+    assert!(b.s.reply && b.s.reply_id == other, "{:?}", b.s.reply_id);
+    b.typed("広い幅"); b.press(&["enter"]);
+    assert_eq!(task(&other).at("tracking").at("answer").s("ask"), "色の確認を先にする？");
+    assert!(task(&a).at("tracking").at("answer").is_null() && task(&a).at("tracking").at("question").is_object());
+}
+
+#[test]
+fn words_put_away_come_back_held_to_the_question_they_were_typed_for() {
+    let (w, id) = asked("どの幅で先に確認する？");
     let mut b = open(&w.root, 40);
     b.s.sel = id.clone(); b.load();
-    b.press(&["space"]); b.typed("はい"); b.press(&["enter"]);
-    assert_eq!(task(&id).at("tracking").at("answer").s("ask"), "色の確認を先にする？");
-    assert!(acted(&w).is_empty(), "{:?}", acted(&w));
+    b.press(&["space"]); b.typed("狭い幅"); b.press(&["esc"]);
+    assert!(b.s.draft_away.is_some() && b.s.value().is_empty());
+    // Put away, the seat asks something else; brought back, the words are still those typed for the first question.
+    ok("update", json!({ "op": op(), "id": id, "revision": 1, "question": question("色の確認を先にする？") }), &seat("1"));
+    b.load();
+    b.press(&["ctrl+z"]);
+    assert_eq!(b.s.value(), "狭い幅");
+    b.press(&["enter"]);
+    assert!(task(&id).at("tracking").at("answer").is_null());
+    assert!(b.screen(140).join("\n").contains("asks another question since you began your answer"));
 }

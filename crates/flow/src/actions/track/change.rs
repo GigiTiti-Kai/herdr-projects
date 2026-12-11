@@ -43,7 +43,7 @@ pub fn change(op: &str, i: &Value, seat: &Result<Obj, String>) -> Res<(Value, St
     let mut word = "updated";
     update(&id, |t| {
         if !tracked(t) { crate::fail!("{id} is no tracking row: track changes only the rows it opened. Nothing was done."); }
-        if let Some(r) = replayed(&id, t.at("tracking"), &op_id, &fp)? { out = r; word = "sent before"; return Ok(Change::Keep); }
+        if let Some(r) = replayed(&id, t.at("tracking"), op, &op_id, &fp)? { out = r; word = "sent before"; return Ok(Change::Keep); }
         if t.b("archivedAt") { crate::fail!("{id} is archived. Nothing was done."); }
         if t.s("stage") == "done" { crate::fail!("{id} is done: its tracking is closed. Work that goes on is opened as a new row (track open). Nothing was done."); }
         let cur = t.at("tracking").i("revision");
@@ -53,6 +53,7 @@ pub fn change(op: &str, i: &Value, seat: &Result<Obj, String>) -> Res<(Value, St
         let holds = || -> Res<()> { if mine { Ok(()) } else { crate::fail!("{id} is held by {}, not by this seat{}. Nothing was done. To take it over: track claim, once it is offered (track offer) or its seat is gone.", seat_words(&owner), me.as_ref().map(|m| format!(" ({})", seat_words(m))).unwrap_or_default()) } };
         let now = crate::clock::now();
         let tr = t.obj_mut("tracking");
+        let had = tr.at("progress").at("total").as_i64().unwrap_or(0); // a done never drops conditions the row had
         match op {
             "update" | "offer" | "done" => {
                 holds()?;
@@ -62,7 +63,8 @@ pub fn change(op: &str, i: &Value, seat: &Result<Obj, String>) -> Res<(Value, St
                 if let Some(q) = &question { tr.put("question", q.clone()); }
                 if op == "offer" { tr.put("offer", json!({ "at": now, "from": seat_words(&owner), "to": to })); word = "offered"; }
                 if op == "done" {
-                    if !all_done(tr.at("progress")) { crate::fail!("{id} has {} of {} finish conditions confirmed: it is done only once they all are. Send progress with them all, or update what is still to do. Nothing was done.", tr.at("progress").i("confirmed"), tr.at("progress").i("total")); }
+                    let p = tr.at("progress");
+                    if !all_done(p) || p.i("confirmed") < had { crate::fail!("{id} has {} of {} finish conditions confirmed: it is done only once they all are. Send progress with them all, or update what is still to do. Nothing was done.", p.i("confirmed"), had.max(p.i("total"))); }
                     tr.put("question", Value::Null); tr.put("offer", Value::Null); tr.put("doneAt", now); word = "done";
                 }
                 let mut o = obj(me.clone().unwrap_or_default()); o.put("at", now); tr.put("owner", o); // the same seat, wherever it is now

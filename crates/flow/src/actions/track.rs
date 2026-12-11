@@ -23,7 +23,8 @@ pub fn command(pos: &[String], input: impl FnOnce() -> Res<Value>) -> Res<(Value
     if !OPS.contains(&op) { crate::fail!("track takes: {} (herdr-projects track open --json < what.json, docs/tracking.md). Nothing was done.", OPS.join(", ")); }
     if pos.len() > 2 { crate::fail!("track {op} takes no words after it: what it is sent is one JSON object on its input. Nothing was done."); }
     let i = input()?;
-    run(op, &i, &crate::flow::owner_seat::calling())
+    let seat = if op == "answer" { crate::flow::owner_seat::answerer(&i.t("id"))? } else { crate::flow::owner_seat::calling() };
+    run(op, &i, &seat)
 }
 /// One op, run by `seat` (Err: no seat herdr can name, and why).
 pub fn run(op: &str, input: &Value, seat: &Result<Obj, String>) -> Res<(Value, String)> {
@@ -61,9 +62,9 @@ pub fn reply(id: &str, tr: &mut Obj, give_answer: bool) -> Value {
     Value::Object(r)
 }
 /// A resend: the answer that op had, or a refusal when it now carries other words. None: an op not seen.
-pub fn replayed(id: &str, tr: &Value, op: &str, fingerprint: &str) -> Res<Option<Value>> {
+pub fn replayed(id: &str, tr: &Value, kind: &str, op: &str, fingerprint: &str) -> Res<Option<Value>> {
     let Some(rec) = tr.arr("opens").iter().chain(tr.arr("ops").iter()).find(|r| r.s("op") == op) else { return Ok(None) };
-    if rec.s("fp") != fingerprint { crate::fail!("op {op} was sent before with other words (track {} on {id}): an op is sent again only as it was. A new change is a new op. Nothing was done.", rec.s("kind")); }
+    if rec.s("fp") != fingerprint || rec.s("kind") != kind { crate::fail!("op {op} was sent before with other words (track {} on {id}): an op is sent again only as it was. A new change is a new op. Nothing was done.", rec.s("kind")); }
     let mut r = obj(json!({ "id": id }));
     for (k, v) in rec.at("reply").as_object().cloned().unwrap_or_default() { r.insert(k, v); }
     r.put("replayed", true);

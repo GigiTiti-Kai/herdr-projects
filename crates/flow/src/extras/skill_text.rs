@@ -33,7 +33,9 @@ Every command accepts `--json`. Below, `herdr-projects` stands for that path.
   Add `--chat` when the human plainly asked for a conversation with nothing to build (a consulting session, a
   discussion): the agent changes nothing, every stop of it waits for the human, and the task ends only when the human
   says so (`finish <id>`). Short for the setting `chat.only`; with `research.only` on too, chat wins.
-  Add a task only when the human asked for it: nothing adds tasks by itself.
+  Add a task only when the human asked for it: nothing adds tasks by itself. Work the human gave you directly is not
+  added: when it waits for CI, goes to another seat or is left for a later day, record it with `track` (below), which
+  the human allowed beforehand for those three times and no other.
   A task for GitHub issues of its own repo: add `--merge.closes <n>[,<n>…]`, and the board closes them when its work lands.
 - `herdr-projects delegate <id>`: put an agent on a task. It works in its own git worktree, as an ordinary herdr
   agent in its own herdr space. Any work setting can be chosen for this one task as `--<name> <value>`:

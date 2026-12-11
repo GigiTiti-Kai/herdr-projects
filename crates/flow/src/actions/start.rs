@@ -91,6 +91,7 @@ pub fn delegate_with(id: &str, asked: Vec<(String, Value)>, w: Wait) -> Res<Task
     let mut old: Option<(String, String)> = None; // the last round's space, when its clean-up had not closed it yet
     let t = update(cur.s("id"), |t| {
         assert_unarchived(t)?;
+        if crate::actions::track::tracked(t) { crate::fail!("{} is a seat's own work the board only tracks: no agent of the board's is put on it.", t.s("id")); }
         crate::land::park::refuse_busy(t)?; // its closeout under way: the stage it waits in stays
         let id = t.t("id");
         if t.s("stage") == "attempts" { crate::fail!("{id} already has its attempts working on it."); }

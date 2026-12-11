@@ -77,6 +77,7 @@ pub fn update(s: &mut State, ev: Event) -> Vec<Effect> {
         Event::WebUiOffer(urls) => web_ui::offered(s, urls),
     }
     pending::start(s, &mut fx); // what was just asked for shows on its row now, not when it is done
+    answer::follow(s); // the question an answer on a row a seat tracks is held to
     fx
 }
 /// A paste goes into the text box whole: its keys never act on the board.

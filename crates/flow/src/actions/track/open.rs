@@ -69,7 +69,7 @@ pub fn open(i: &Value, seat: &Result<Obj, String>) -> Res<(Value, String)> {
     let (op, fp) = (i.t("op"), input::fingerprint(i));
     with_seq(&name, || {
         let rows: Vec<Task> = list(ListOpts { include_archived: true, ..Default::default() }).into_iter().filter(|t| t.s("repo") == name && tracked(t)).collect();
-        for t in &rows { if let Some(r) = replayed(t.s("id"), t.at("tracking"), &op, &fp)? { return Ok((r.clone(), format!("{}: tracked (revision {}, sent before)", t.s("id"), r.t("revision")))); } }
+        for t in &rows { if let Some(r) = replayed(t.s("id"), t.at("tracking"), "open", &op, &fp)? { return Ok((r.clone(), format!("{}: tracked (revision {}, sent before)", t.s("id"), r.t("revision")))); } }
         let open: Vec<&Task> = rows.iter().filter(|t| !t.b("archivedAt") && t.s("stage") != "done" && same_work(t, &o)).collect();
         // The id named comes first, whatever else matches what was sent.
         let target = match (&id, open.as_slice()) {

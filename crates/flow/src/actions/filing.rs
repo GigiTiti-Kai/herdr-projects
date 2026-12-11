@@ -62,6 +62,7 @@ pub fn report(id: &str, r: Report) -> Res<Task> {
     let mark = if r.state == "done" { flow::spaces::tidy_mark(&cur, "merged", "") } else { None };
     let t = update(cur.s("id"), |t| {
         assert_unarchived(t)?;
+        if crate::actions::track::tracked(t) { crate::fail!("{} is a seat's own work the board tracks: it changes with track. Nothing was done.", t.s("id")); }
         if !r.title.is_empty() { retitle(t, &r.title); }
         if r.state == "blocked" {
             t.put("stage", "asks");

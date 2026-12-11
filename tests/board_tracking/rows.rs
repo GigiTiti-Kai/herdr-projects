@@ -95,6 +95,34 @@ fn a_question_waits_for_the_human_with_every_choice_and_the_boards_reply_is_kept
 }
 
 #[test]
+fn with_chat_only_on_neither_yes_nor_finish_ends_a_tracked_question() {
+    let w = world_with(Opts { repo: true, settings: json!({ "chat.only": true }), ..Default::default() });
+    sit(&w, "1", None);
+    let q = json!({ "ask": "どう進める?", "choices": [{ "label": "A", "result": "a" }, { "label": "B", "result": "b" }], "recommend": "A", "why": "w" });
+    let id = ok("open", with(waits(&w, "k"), json!({ "question": q })), &seat("1")).t("id");
+    assert!(!sw::chat_only::is_chat(&task(&id)) && !sw::chat_only::is_chat_among(&task(&id), &mut Default::default()));
+    assert!(sw::actions::finish_line::finish_anyway(&id).unwrap_err().msg.contains("track done"));
+    let mut b = open(&w.root, 40);
+    b.s.sel = id.clone(); b.load();
+    let (r, mut fx) = (b.s.current().unwrap().clone(), vec![]);
+    sw::board::update::actions::yes(&mut b.s, &r, &mut fx);
+    assert!(fx.is_empty());
+    assert_eq!(task(&id).s("stage"), "asks");
+    assert!(acted(&w).is_empty(), "{:?}", acted(&w));
+}
+
+#[test]
+fn a_choice_too_long_for_the_label_column_is_said_whole_with_what_it_leads_to() {
+    let w = world();
+    let q = json!({ "ask": "どう進める?", "choices": [{ "label": "失敗したジョブだけ再実行", "result": "10分待つ" }, { "label": "準備手順を直す", "result": "30分" }], "recommend": "準備手順を直す", "why": "w" });
+    let id = ok("open", with(waits(&w, "k"), json!({ "question": q })), &seat("1")).t("id");
+    let mut b = open(&w.root, 50);
+    b.s.sel = id; b.load();
+    let panel = b.screen(170).join("\n");
+    for f in ["失敗したジョブだけ再実行：10分待つ", "準備手順を直す：30分"] { assert!(panel.contains(f), "{f}: {panel}"); }
+}
+
+#[test]
 fn the_boards_own_keys_never_start_stop_or_close_anything_for_a_tracked_row() {
     let w = world();
     sit(&w, "1", None);

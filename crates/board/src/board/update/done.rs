@@ -27,8 +27,9 @@ pub fn apply(s: &mut State, d: Done, fx: &mut Vec<Effect>) {
             Then::AutoGone => { s.auto_open = false; s.editing = None; }
             Then::Unsent { text, to } => {
                 s.just_sent.retain(|_, x| x.text != text.trim());
-                if s.input.is_empty() { s.input.set_text(&text); } else { s.draft_away = Some(Away { text, to, cwd: s.ctx.cwd.clone(), warned: false }); }
+                if s.input.is_empty() { s.input.set_text(&text); } else { s.draft_away = Some(Away { text, to, cwd: s.ctx.cwd.clone(), warned: false, ..Default::default() }); }
             }
+            Then::Asked { id, now } => super::answer::refused(s, &id, now),
             Then::Leave => leave(s, fx),
             Then::Opened(id) => {
                 fx.push(Effect::Save);

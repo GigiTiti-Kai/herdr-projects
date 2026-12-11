@@ -145,7 +145,7 @@ pub(crate) fn stop_as(id: &str, yours: bool) -> Res<(Task, Ended)> {
     if crate::actions::track::tracked(&cur) { crate::fail!("{} is a seat's own work the board only tracks: no agent of the board's is on it to stop, and nothing is sent to its seat. Archive it to put the row away.", cur.s("id")); }
     let cid = cur.t("id");
     let none = |t: Task| (t, Ended::default());
-    if cur.s("stage") == "progress" { return update(&cid, |t| { t.put("stage", "todo"); t.put("app", Value::Null); t.put("msg", ""); Ok(Change::Write) }).map(none); }
+    if cur.s("stage") == "progress" { return update(&cid, |t| { if crate::actions::track::tracked(t) { crate::fail!("{} is a seat's own work the board only tracks: nothing to stop.", t.s("id")); } t.put("stage", "todo"); t.put("app", Value::Null); t.put("msg", ""); Ok(Change::Write) }).map(none); }
     // Every attempt stops with its task; one that waits for a pick, or is being compared, simply stops there.
     if !cur.arr("attempts").is_empty() && !cur.b("picked") && ["attempts", "pick", "reviewing"].contains(&cur.s("stage")) {
         let (n, mut ended) = (now(), Ended::default());

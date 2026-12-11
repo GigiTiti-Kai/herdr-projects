@@ -102,6 +102,8 @@ pub enum Then {
     Left(String),
     /// Nothing was sent: the words go back into the box, or are put away when the box has others by now.
     Unsent { text: String, to: String },
+    /// An answer refused: the question its row asks now (update/answer.rs), which the words back in the box are held to.
+    Asked { id: String, now: String },
     /// The board is in herdr's popup and an agent was opened: it closes.
     Leave,
     /// This terminal becomes the agent's until you detach (outside a herdr client, or another machine's agent on an
@@ -142,6 +144,7 @@ impl Done {
 /// Run one job to its end. Errors are said in red, as the board says every error.
 /// Words that did not go out are never lost: the board puts them back.
 pub fn run(job: Job) -> Done {
+    let answered = if let Job::Answer { id, .. } = &job { Some(id.clone()) } else { None };
     let unsent = match &job {
         Job::Tell { id, text, .. } | Job::Answer { id, text, .. } => Some((text.clone(), id.clone())),
         Job::CoordSend { text, about, .. } => Some((text.clone(), about.clone())),
@@ -154,6 +157,7 @@ pub fn run(job: Job) -> Done {
     let mut d = run_one(job);
     d.about = about; d.kind = kind; d.seen = super::data::reads_started();
     if !d.ok { if let Some((text, to)) = unsent { d.then.push(Then::Unsent { text, to }); } }
+    if let Some(id) = answered.filter(|_| !d.ok) { let now = crate::store::tasks::get(&id).map(|t| super::update::answer::asked(&t)).unwrap_or_default(); d.then.push(Then::Asked { id, now }); }
     d
 }
 fn run_one(job: Job) -> Done {

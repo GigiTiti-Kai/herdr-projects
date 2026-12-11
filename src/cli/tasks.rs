@@ -127,8 +127,12 @@ pub fn command(cmd: &str, a: &Args) -> Res<(Value, String)> {
         }
         "tell" => {
             let id = need(1, "an id")?; need(2, "the text")?;
-            // A row a seat tracks: the answer to its question, never by the seat that asked (actions/track.rs).
-            if let Some(t) = find(&id).ok().filter(crate::actions::track::tracked) { return Ok(said(talk::tracked_reply(&t, &rest(2), &crate::flow::owner_seat::calling())?)); }
+            // A row a seat tracks: the human's answer to its question, never by the seat that asked, an agent the board
+            // started or an autopilot turn (actions/track.rs).
+            if let Some(t) = find(&id).ok().filter(crate::actions::track::tracked) {
+                if me.is_some() || pilot.is_some() { crate::fail!("{id} asks the human: an agent of the board's does not answer for them. Nothing was sent."); }
+                return Ok(said(talk::tracked_reply(&t, &rest(2), &crate::flow::owner_seat::answerer(&id)?)?));
+            }
             said(talk::reply(&id, &rest(2), talk::asker())?)
         }
         "stop" => { let s = talk::stop(&need(1, "an id")?)?; (shown_of(s.task.s("id")), talk::stopped(&format!("{}: stopped", s.task.s("id")), &s.msg)) }

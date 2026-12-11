@@ -19,6 +19,7 @@ fn run_of(t: &Task) -> Option<bool> {
 /// Is this task chat only? A row of the board says it (as the machine that owns the task worked it out); a task whose
 /// agent was started is what it was started as; one not started yet is what the setting says now.
 pub fn is_chat(t: &Task) -> bool {
+    if t.at("tracking").is_object() { return false; } // a seat's own work the board tracks (docs/tracking.md): only `track done` ends it
     if let Some(b) = t.at("chatOnly").as_bool() { return b; }
     if t.contains_key("state") || t.b("host") { return false; }
     run_of(t).unwrap_or_else(|| setting(CHAT, Some(t)) == json!(true))
@@ -26,6 +27,7 @@ pub fn is_chat(t: &Task) -> bool {
 /// The same answer for every task of one list: tasks of one repo that say nothing of their own share one lookup (kept
 /// beside research only's in the same map, under a key of its own).
 pub fn is_chat_among(t: &Task, seen: &mut BTreeMap<String, bool>) -> bool {
+    if t.at("tracking").is_object() { return false; }
     let asks = !t.at("chatOnly").is_boolean() && run_of(t).is_none();
     if !asks || t.at("settings").as_object().map(|s| s.contains_key(CHAT)).unwrap_or(false) || t.b("carried") || t.b("repoFile") { return is_chat(t); }
     let repo = if t.s("repo").is_empty() { t.s("id").split('/').next().unwrap_or("").to_string() } else { t.s("repo").to_string() };

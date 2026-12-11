@@ -9,17 +9,26 @@ use crate::json::*;
 pub fn machine() -> String { crate::remote::check::hostname() }
 /// The seat running this command: the agent herdr shows in the pane it runs in, by herdr's own name for its
 /// conversation, with this command under that pane's shell. Err: why there is none, in words.
-pub fn calling() -> Result<Obj, String> {
-    if crate::util::env_set("HERDR_PLUGIN_ID") { return Err("it runs in the board's own pane, which is no seat".into()); }
-    let Some(pane) = crate::util::env_val("HERDR_PANE_ID") else { return Err("it does not run in a herdr pane (no HERDR_PANE_ID)".into()) };
+pub fn calling() -> Result<Obj, String> { match who() { Who::Seat(o) => Ok(o), Who::Nobody(why) | Who::Unknown(why) => Err(why) } }
+/// Who runs this command: a seat herdr names; no seat (a shell outside herdr, the board's own pane, a herdr pane with
+/// no agent: the human's); or not known (herdr does not answer, or what it says does not hold).
+pub enum Who { Seat(Obj), Nobody(String), Unknown(String) }
+pub fn who() -> Who {
+    if crate::util::env_set("HERDR_PLUGIN_ID") { return Who::Nobody("it runs in the board's own pane, which is no seat".into()); }
+    let Some(pane) = crate::util::env_val("HERDR_PANE_ID") else { return Who::Nobody("it does not run in a herdr pane (no HERDR_PANE_ID)".into()) };
     let socket = crate::herdr::cli::current_socket();
     let h = Herdr::new(Some(socket.clone()));
-    let a = match h.agent_get(&pane) { Ok(Some(a)) => a, Ok(None) => return Err(format!("herdr shows no agent in pane {pane}")), Err(e) => return Err(format!("herdr does not answer ({})", e.message)) };
+    let under = |why: String| match h.shell_pid(&pane) { None => Err(format!("herdr does not say what runs in pane {pane}")), Some(shell) if !runs_under(shell) => Err(format!("this command does not run in pane {pane}: herdr says that pane's shell is pid {shell}")), _ => Ok(why) };
+    let a = match h.agent_get(&pane) { Ok(Some(a)) => a, Ok(None) => return under(format!("herdr shows no agent in pane {pane}")).map_or_else(Who::Unknown, Who::Nobody), Err(e) => return Who::Unknown(format!("herdr does not answer ({})", e.message)) };
     let session = a.at("agent_session").t("value");
-    if session.is_empty() { return Err(format!("herdr does not name the conversation of the agent in pane {pane}")); }
-    let Some(shell) = h.shell_pid(&pane) else { return Err(format!("herdr does not say what runs in pane {pane}")) };
-    if !runs_under(shell) { return Err(format!("this command does not run in pane {pane}: herdr says that pane's shell is pid {shell}")); }
-    Ok(obj(json!({ "machine": machine(), "socket": socket, "agent": a.t("agent"), "name": a.t("name"), "session": session, "pane": pane, "terminal": a.t("terminal_id") })))
+    if session.is_empty() { return Who::Unknown(format!("herdr does not name the conversation of the agent in pane {pane}")); }
+    if let Err(why) = under(String::new()) { return Who::Unknown(why); }
+    Who::Seat(obj(json!({ "machine": machine(), "socket": socket, "agent": a.t("agent"), "name": a.t("name"), "session": session, "pane": pane, "terminal": a.t("terminal_id") })))
+}
+/// The one who answers a row's question: a seat (never the one that asked, change.rs), or Err("you"), the human; refused
+/// while who runs it is not known.
+pub fn answerer(id: &str) -> crate::err::Res<Result<Obj, String>> {
+    match who() { Who::Seat(o) => Ok(Ok(o)), Who::Nobody(_) => Ok(Err("you".into())), Who::Unknown(why) => crate::fail!("{id}: who runs this is not known ({why}), and an answer is the human's. Nothing was done.") }
 }
 /// Is `pid` this process, or one it runs under.
 fn runs_under(pid: i64) -> bool {

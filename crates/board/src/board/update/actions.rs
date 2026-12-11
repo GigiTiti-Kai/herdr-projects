@@ -215,7 +215,7 @@ pub fn undo(s: &mut State, fx: &mut Vec<Effect>) {
         }
         s.draft_away = None;
         super::setup::away_home(s, &d);
-        s.input.set_text(&d.text);
+        s.input.set_text(&d.text); super::answer::restore(s, &d);
         return relist(s);
     }
     let Some(r) = s.archive_undo.take() else { return s.flash("Nothing to undo.", Ink::Muted) };
@@ -240,7 +240,7 @@ pub fn flip_reply(s: &mut State, r: Option<&Obj>) {
     if s.reply && (r.is_some() || super::coords::talking(s).is_some()) { s.reply = false; s.panel_top = 0; return relist(s); }
     let Some(r) = r else { super::coords::flip(s); return };
     if r.b("archivedAt") { return s.flash(read_only(), Ink::Yellow); }
-    s.reply = true; s.reply_id = r.t("id"); super::answer::opens(s, r);
+    s.reply = true; s.reply_id = r.t("id");
 }
 pub fn move_by(s: &mut State, d: i64) { step(s, d); }
 pub fn toggle_archive(s: &mut State) {

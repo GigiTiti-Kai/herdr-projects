@@ -172,6 +172,14 @@ fn a_task_the_boards_own_agent_works_keeps_its_one_row() {
     // Nor can a seat put tracking on it: its agent owns it.
     assert!(refused("open", with(waits(&w, "k"), json!({ "id": id })), &seat("1")).contains("its own agent"));
     assert!(sw::store::tasks::get(&id).unwrap().at("tracking").is_null());
+    // Nor does its agent answer a seat's question for the human: refused, the question still open.
+    let q = json!({ "ask": "どう進める?", "choices": [{ "label": "A", "result": "a" }, { "label": "B", "result": "b" }], "recommend": "A", "why": "w" });
+    let asks = ok("open", with(waits(&w, "k2"), json!({ "question": q })), &seat("1")).t("id");
+    common::pilot::in_pane(&w, t.at("link").s("pane"));
+    let tell = sw::cli::tasks::command("tell", &sw::cli::flags::parse(&["tell".into(), asks.clone(), "A".into()]));
+    common::pilot::in_pane(&w, "");
+    assert!(tell.unwrap_err().msg.contains("an agent of the board's does not answer for them"));
+    assert!(task(&asks).at("tracking").at("question").is_object() && task(&asks).at("tracking").at("answer").is_null());
 }
 
 #[test]
@@ -191,6 +199,19 @@ fn an_update_holds_to_the_revision_it_read_and_to_its_seat() {
     assert!(e.contains("is held by claude seat-1 (w1:p1)") && e.contains("track claim"), "{e}");
     let t = task(&id);
     assert_eq!((t.at("tracking").s("current"), t.at("tracking").i("revision"), t.s("msg")), ("Linux の CI を確認中", 2, "Linux の CI を確認中"));
+    // One op is one change of one kind: the same op sent as a claim is refused, not answered as the update was.
+    let same = json!({ "op": "op-reused-001", "id": id, "revision": 2 });
+    ok("update", same.clone(), &a);
+    assert!(refused("claim", same, &a).contains("was sent before with other words (track update"));
+    // Done holds to the 5 finish conditions the row had: dropping them, or the total, does not make it done.
+    for p in [Value::Null, json!({ "confirmed": 3 }), json!({ "confirmed": 3, "total": 3 })] {
+        assert!(refused("done", json!({ "op": op(), "id": id, "revision": 3, "completed": "済んだ", "progress": p }), &a).contains("of 5 finish conditions confirmed"), "{p}");
+    }
+    // `track answer`: never the seat that asked; the human's, outside any seat.
+    ok("update", json!({ "op": op(), "id": id, "revision": 3, "question": { "ask": "どう進める?", "choices": [{ "label": "A", "result": "a" }, { "label": "B", "result": "b" }], "recommend": "A", "why": "w" } }), &a);
+    assert!(refused("answer", json!({ "op": op(), "id": id, "revision": 4, "answer": "A" }), &a).contains("this is the seat that asked"));
+    let r = ok("answer", json!({ "op": op(), "id": id, "revision": 4, "answer": "b" }), &Err("you".into()));
+    assert_eq!((r.i("revision"), task(&id).at("tracking").at("answer").s("choice"), task(&id).at("tracking").at("answer").s("by")), (5, "B", "you"));
 }
 
 #[test]
