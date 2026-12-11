@@ -9,7 +9,8 @@ use crate::json::*;
 const ACTIONS: [(&str, &str); 7] = [("tell", "tell"), ("retry", "retry"), ("stop", "stop"), ("archive", "archive"), ("approve", "approve"), ("delegate", "delegate"), ("details", "details")];
 /// Some: the command named another machine's task, and this is what that machine answered.
 /// `by_autopilot`: it runs in an autopilot turn, and that machine holds its yes to the rules of one (remote.rs: door).
-pub fn far_command(cmd: &str, pos: &[String], flags: &Obj, by_autopilot: bool) -> Res<Option<(Value, String)>> {
+/// `by_agent`: it runs in the pane of an agent or reviewer the board started.
+pub fn far_command(cmd: &str, pos: &[String], flags: &Obj, by_autopilot: bool, by_agent: bool) -> Res<Option<(Value, String)>> {
     let Some((_, action)) = ACTIONS.iter().find(|(c, _)| *c == cmd) else { return Ok(None) };
     let Some((label, rid)) = pos.get(1).and_then(|r| crate::after::far::split(r)) else { return Ok(None) };
     if crate::after::circle::is_me(&label) { return Ok(None); }
@@ -25,6 +26,7 @@ pub fn far_command(cmd: &str, pos: &[String], flags: &Obj, by_autopilot: bool) -
         let repo = rid.split('/').next().unwrap_or("").to_string();
         req.put("settings", crate::store::settings::lookup::to_send(&repo, &crate::store::settings::places::yours())); req.put("from", super::check::hostname());
     }
+    if action == "tell" { req.put("caller", crate::flow::owner_seat::far_caller(by_agent)); } // for a seat's question there (talk.rs: answered_far)
     match super::ask(&m, "do", Some(&Value::Object(req)), 30000) {
         Err(why) => crate::fail!("{}", super::why::unanswered(&m.label, &why)),
         // `details`: where it stands there, whole, as `details` says it of a task here.

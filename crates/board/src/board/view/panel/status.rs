@@ -66,7 +66,8 @@ pub fn status(k: &mut Kit, c: &Ctx, r: &Obj) -> (usize, Top, usize, String) {
         let ink2 = if counted && near(x, crate::store::settings::values::tokens_of(x.s("limit")) as f64) { Ink::Peach } else { Ink::Soft };
         rows.push(("tokens", k.fact("Tokens", vec![Inked::of(tokens_line(x, counted), ink2)])));
     }
-    let who = if under { String::new() } else if r.b("app") { if !c.agent && r.s("app") == crate::store::files::me() { "you".into() } else { r.t("app") } } else { String::new() };
+    // A seat's own work says whose it is in its own part (panel/tracking.rs), never "you".
+    let who = if under || crate::shown::tracking::tracked(r) { String::new() } else if r.b("app") { if !c.agent && r.s("app") == crate::store::files::me() { "you".into() } else { r.t("app") } } else { String::new() };
     if !who.is_empty() { rows.push(("who", k.fact("On it", vec![Kit::quiet(clean(&who))]))); }
     // Every hand-over the task had, in plain words: beside the list the latest, full screen all of them.
     let overs = r.arr("handovers");

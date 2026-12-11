@@ -141,6 +141,7 @@ fn unlisted_commands_are_refused_with_the_rule_and_off_is_always_allowed() {
     assert!(refused(&["autopilot", "on", "--project", "proj", "--autopilot.tasksPerDay", "50"]).contains("cannot widen its own powers"));
     assert!(refused(&["autopilot", "on", "--machine"]).contains("autopilot.switchOthers yes would allow it"));
     assert!(refused(&["rename", "proj/1", "x"]).contains("That command is not one an autopilot wake may run"));
+    assert!(refused(&["track", "open"]).contains("not one an autopilot wake may run")); // a seat's own work is no wake's (actions/track.rs)
     assert!(refused(&["automations", "add", "x", "--prompt", "y", "--schedule", "every 2h"]).contains("not one an autopilot wake may run"));
     ok(&["list"]); ok(&["autopilot"]);
     // off, from its own turn: allowed; from then on the turn may only read

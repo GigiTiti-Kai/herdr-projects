@@ -53,7 +53,7 @@ this to the board" without being told how.
 
 ## Commands
 
-`add`, `list`, `report`, `describe`, `delegate`, `after` ([one task after another](after.md)), `tell`, `stop`,
+`add`, `list`, `report`, `track` ([a seat's own work](tracking.md)), `describe`, `delegate`, `after` ([one task after another](after.md)), `tell`, `stop`,
 `approve`, `review`, `retry`, `fix`, `finish`, `details`, `pin`, `unpin` ([pins](pinned.md)), `archive`, `restore`, `clear`, `set`, `unset`, `show`,
 `automations` ([automations](automations.md)), `machines` ([other machines](other-machines.md)), `install`, `update`
 ([installing](install.md)), `remove-extras`.
@@ -69,6 +69,7 @@ Coordinator's closing line use them too):
 |---|---|
 | `add` | `proj/12: added`, or `proj/12: added, an agent is on it` with `--delegate` |
 | `describe`, a new title, `report` | `updated`, with what changed: `updated (description)`, `updated (title)`, `updated (done)` |
+| `track` | `proj/12: tracked (revision 1)`, then `updated`, `offered`, `claimed`, `answered`, `done`, each with its revision ([a seat's own work](tracking.md)) |
 | `delegate` | `started` |
 | `clear` | `removed`, and what it ended first: `proj/12: removed. Ended what it started: node …/vite.js (pid 812).` ([what it left running](disk-space.md#what-it-left-running)) |
 | `archive`, `restore` | `archived`, `restored` |

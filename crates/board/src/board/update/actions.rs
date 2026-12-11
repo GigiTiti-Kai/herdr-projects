@@ -46,6 +46,7 @@ pub fn enter(s: &mut State, text: &str, r: Option<&Obj>, fx: &mut Vec<Effect>) {
     let words = s.value();
     let reply_to = if s.reply { r.cloned() } else { None };
     match &reply_to {
+        Some(r) if super::answer::send(s, r, words.trim(), fx) => {} // a seat's own work: the answer to its question, kept on its row
         // A reply to one of this machine's tasks that never had an agent starts one with that message.
         Some(r) if !r.b("host") && !is_agent(r) && ["todo", "progress"].contains(&r.s("stage")) => fx.push(Effect::Run(Job::Tell { id: r.t("id"), text: words.trim().to_string(), fresh: true })),
         Some(r) if has_agent(r) => {
@@ -214,7 +215,7 @@ pub fn undo(s: &mut State, fx: &mut Vec<Effect>) {
         }
         s.draft_away = None;
         super::setup::away_home(s, &d);
-        s.input.set_text(&d.text);
+        s.input.set_text(&d.text); super::answer::restore(s, &d);
         return relist(s);
     }
     let Some(r) = s.archive_undo.take() else { return s.flash("Nothing to undo.", Ink::Muted) };

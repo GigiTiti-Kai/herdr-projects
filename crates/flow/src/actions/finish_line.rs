@@ -175,6 +175,7 @@ pub fn send_failure(id: &str) -> Res<Said> {
 pub fn finish_anyway(id: &str) -> Res<Said> {
     let cur = find(id)?;
     assert_unarchived(&cur)?;
+    if crate::actions::track::tracked(&cur) { crate::fail!("{} is a seat's own work the board only tracks: its seat finishes it (track done), once its finish conditions are checked. Nothing was done.", cur.s("id")); }
     if stopped_at_limit(&cur) { return take_as_is(cur.s("id")); }
     if cur.s("stage") == "working" { return super::finish_stuck::finish_stuck(&cur); }
     // A chat-only task ends when you say so: from its wait for your next message (finish/chat_only.rs).

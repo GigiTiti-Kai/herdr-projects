@@ -29,6 +29,7 @@ pub fn change(id: &str, refs: Option<Vec<String>>) -> Res<(Task, String)> {
     let t = update(&cid, |t| {
         assert_unarchived(t)?;
         let st = t.s("stage").to_string();
+        if crate::actions::track::tracked(t) { crate::fail!("{cid} is a seat's own work the board only tracks: it waits for nothing of the board's. Nothing was done."); }
         if (is_agent_stage(&st) && st != "queued") || runner_alive(t) { crate::fail!("{cid} already has an agent on it: a task waits before it starts. Stop it first, or say it when you delegate it again."); }
         for k in ["afterLeft", "afterBlocked", "afterDone", "afterEarly"] { t.del(k); }
         if deps.is_empty() {

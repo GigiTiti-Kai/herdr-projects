@@ -1,5 +1,4 @@
-//! The one test program: every file in tests/ is a module of it, one `mod` line each in its place in the list, so cargo
-//! compiles and links the tests once (the guard fails a file left out). Shared ones first. One area: `npm run check board-panel`.
+//! The one test program: every file in tests/ is a module of it, one `mod` line each in its place in the list, so cargo compiles and links the tests once (the guard fails a file left out). Shared ones first. One area: `npm run check board-panel`.
 mod common;
 mod far;
 mod move_home;
@@ -108,6 +107,7 @@ mod board_still;
 mod board_still_rest;
 mod board_still_sight;
 mod board_textbox;
+mod board_tracking;
 mod board_widths;
 mod board_widths_rest;
 mod chat_only;

@@ -26,6 +26,8 @@ fn brief(t: &Obj) -> Value {
     if let Some(rv) = current_review(t) { o.put("review", rv.clone()); }
     if review_number(t) > 0 { o.put("reviewRound", review_number(t)); } // what approve --expect-review is held to
     if t.b("reviewedHead") { o.put("reviewedHead", t.at("reviewedHead").clone()); } // what approve --expect-head is held to
+    // A seat's own work it tracks (actions/track.rs), with where that seat is now as this look saw it.
+    if crate::actions::track::tracked(t) { let mut v = crate::actions::track::view(t.at("tracking")); if t.at("trackingNow").is_object() { v["seat"] = t.at("trackingNow").clone(); } o.put("tracking", v); }
     o.retain(|k, v| !v.is_null() && !(k == "app" && *v == json!("")));
     Value::Object(o)
 }
@@ -40,9 +42,11 @@ pub fn command(cmd: &str, a: &Args) -> Res<(Value, String)> {
     let said = |r: finish_line_said::Said| (shown_of(r.task.s("id")), r.msg);
     // Who runs it decides what is allowed (autopilot/allow.rs): Some, a coordinator's autopilot turn.
     let me = caller();
+    // `track` from a task's own agent or reviewer: that task is the board's already, so nothing is written, by any rule.
+    if cmd == "track" { if let Some((t, role)) = &me { return Ok(crate::actions::track::managed(t, role)); } }
     let pilot = crate::autopilot::allow::guard(cmd, pos, flags, me.as_ref().map(|(t, r)| (t, *r)))?;
     // Another machine's task (`vm-b:web/7`): the action is that machine's (remote/act.rs).
-    if let Some(out) = crate::remote::act::far_command(cmd, pos, flags, pilot.is_some())? { if let Some(co) = &pilot { crate::autopilot::allow::note(co, cmd, pos); } return Ok(out); }
+    if let Some(out) = crate::remote::act::far_command(cmd, pos, flags, pilot.is_some(), me.is_some())? { if let Some(co) = &pilot { crate::autopilot::allow::note(co, cmd, pos); } return Ok(out); }
     let out = match cmd {
         "add" | "new" => {
             need(1, "a title")?;
@@ -77,7 +81,7 @@ pub fn command(cmd: &str, a: &Args) -> Res<(Value, String)> {
             let q = flag("query").unwrap_or_default().trim().to_lowercase(); // a task is found by its number and its tag too: 134, #134, hsw-134
             let keys = repo_keys();
             let all: Vec<Obj> = board(true).into_iter().filter(|t| if flags.b("archived") { t.b("archivedAt") } else { flags.b("all") || !q.is_empty() || !t.b("archivedAt") })
-                .filter(|t| q.is_empty() || format!("{} #{} {} {} {} {} {} {}", tag_of(t.s("id"), &keys), t.t("n"), t.s("id"), t.s("title"), t.s("note"), t.t("state"), t.s("shownApp"), t.s("description")).to_lowercase().contains(&q)).collect();
+                .filter(|t| q.is_empty() || format!("{} #{} {} {} {} {} {} {} {}", tag_of(t.s("id"), &keys), t.t("n"), t.s("id"), t.s("title"), t.s("note"), t.t("state"), t.s("shownApp"), t.s("description"), crate::actions::track::found_by(t)).to_lowercase().contains(&q)).collect();
             let (v, text) = (Value::Array(all.iter().map(brief).collect()), if all.is_empty() { "No tasks.".into() } else { all.iter().map(|t| line(t, &keys)).collect::<Vec<_>>().join("\n") });
             // In an autopilot turn, its history too: the board is its only memory (autopilot/history.rs).
             match &pilot { Some(co) => crate::autopilot::history::with_history(co, v, text), None => (v, text) }
@@ -103,6 +107,7 @@ pub fn command(cmd: &str, a: &Args) -> Res<(Value, String)> {
                 else { format!("{}: updated{}{}", t.s("id"), if what.is_empty() { String::new() } else { format!(" ({what})") }, flag("title").map(|x| title_note(&x)).unwrap_or_default()) };
             (shown_of(t.s("id")), text)
         }
+        "track" => crate::actions::track::command(pos, stdin_input)?,
         "describe" => { let t = filing::describe(&need(1, "an id")?, &rest(2))?; (shown_of(t.s("id")), format!("{}: updated (description)", t.s("id"))) }
         "rename" => { let t = filing::rename(&need(1, "an id")?, &rest(2))?; (shown_of(t.s("id")), format!("{}: updated (title)", t.s("id"))) }
         "delegate" => {
@@ -120,7 +125,16 @@ pub fn command(cmd: &str, a: &Args) -> Res<(Value, String)> {
             let (t, msg) = crate::after::change::change(&need(1, "an id")?, refs)?;
             (shown_of(t.s("id")), msg)
         }
-        "tell" => { let id = need(1, "an id")?; need(2, "the text")?; said(talk::reply(&id, &rest(2), talk::asker())?) }
+        "tell" => {
+            let id = need(1, "an id")?; need(2, "the text")?;
+            // A row a seat tracks: the human's answer to its question, never by the seat that asked, an agent the board
+            // started or an autopilot turn (actions/track.rs).
+            if let Some(t) = find(&id).ok().filter(crate::actions::track::tracked) {
+                if me.is_some() || pilot.is_some() { crate::fail!("{id} asks the human: an agent of the board's does not answer for them. Nothing was sent."); }
+                return Ok(said(talk::tracked_reply(&t, &rest(2), &crate::flow::owner_seat::answerer(&id)?)?));
+            }
+            said(talk::reply(&id, &rest(2), talk::asker())?)
+        }
         "stop" => { let s = talk::stop(&need(1, "an id")?)?; (shown_of(s.task.s("id")), talk::stopped(&format!("{}: stopped", s.task.s("id")), &s.msg)) }
         "start" => { let t = filing::start_human(&need(1, "an id")?)?; (shown_of(t.s("id")), format!("{}: in progress", t.s("id"))) }
         "pick" => said(crate::attempts::settle::pick(&need(1, "an id")?, &pos.get(2).cloned().unwrap_or_default())?),
@@ -198,6 +212,15 @@ pub fn command(cmd: &str, a: &Args) -> Res<(Value, String)> {
     Ok(out)
 }
 mod finish_line_said { pub use crate::actions::shared::Said; }
+/// What `track` is given: one JSON object on stdin, never a terminal's typing, and never more than 64 KiB.
+fn stdin_input() -> Res<Value> {
+    use std::io::{IsTerminal, Read};
+    if std::io::stdin().is_terminal() { crate::fail!("track reads one JSON object on its input: herdr-projects track open --json < what.json (docs/tracking.md)."); }
+    let mut text = String::new();
+    std::io::stdin().take(64 * 1024 + 1).read_to_string(&mut text)?;
+    if text.len() > 64 * 1024 { crate::fail!("track's input is more than 64 KiB. Nothing was done."); }
+    serde_json::from_str::<Value>(&text).ok().filter(|v| v.is_object()).ok_or_else(|| crate::err::Error::new("track's input is not one JSON object. Nothing was done.".to_string()))
+}
 fn add_on(on: &str, title: &str, mut o: crate::actions::filing::AddOpts, delegate: bool, pilot: Option<&crate::coordinator::co::Co>) -> Res<(Value, String)> {
     if let Some(r) = o.research { o.settings.push(("research.only".into(), json!(r))); }
     let (j, dropped) = match pilot {

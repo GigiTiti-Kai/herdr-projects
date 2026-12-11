@@ -22,7 +22,7 @@ pub fn apply(s: &mut State, p: &Obj) {
     s.folded = p.arr("folded").iter().filter_map(|x| x.as_str()).map(String::from).collect();
     if p.b("draft") { s.input.set_text(p.s("draft")); }
     // So do words that were put away: ctrl+z still brings them back after the board closed or reloaded itself.
-    if p.at("away").b("text") { let a = p.at("away"); s.draft_away = Some(Away { text: a.t("text"), to: a.t("to"), cwd: if a.b("cwd") { a.t("cwd") } else { p.t("cwd") }, warned: false }); }
+    if p.at("away").b("text") { let a = p.at("away"); s.draft_away = Some(Away { text: a.t("text"), to: a.t("to"), cwd: if a.b("cwd") { a.t("cwd") } else { p.t("cwd") }, warned: false, asked: a.t("asked") }); }
     s.chat_open = p.s("chat") != "closed";
     s.sidebar_from = p.at("sidebarFrom").as_str().map(String::from);
     // The filter shown and the third grouping (update/shows.rs, update/keys.rs).
@@ -31,7 +31,7 @@ pub fn apply(s: &mut State, p: &Obj) {
 }
 pub fn save(s: &State) {
     let draft = if s.mode == Mode::New && !s.reply { s.value() } else { String::new() };
-    let away = if s.mode == Mode::New && s.reply && !s.value().trim().is_empty() { json!({ "text": s.value(), "to": s.reply_id }) }
-        else { s.draft_away.as_ref().map(|d| json!({ "text": d.text, "to": d.to, "cwd": if d.cwd.is_empty() { s.ctx.cwd.clone() } else { d.cwd.clone() } })).unwrap_or(Value::Null) };
+    let away = if s.mode == Mode::New && s.reply && !s.value().trim().is_empty() { json!({ "text": s.value(), "to": s.reply_id, "asked": crate::board::update::answer::held(s, &s.reply_id) }) }
+        else { s.draft_away.as_ref().map(|d| json!({ "text": d.text, "to": d.to, "cwd": if d.cwd.is_empty() { s.ctx.cwd.clone() } else { d.cwd.clone() }, "asked": d.asked })).unwrap_or(Value::Null) };
     let _ = write_json(&file(s.ctx.popup), &json!({ "byRepo": s.by_repo, "byMachine": s.by_machine, "show": s.show, "side": s.side, "scope": s.scope, "sel": s.sel, "filter": s.filter, "told": s.told, "draft": draft, "chat": if s.chat_open { "open" } else { "closed" }, "cwd": s.ctx.cwd, "away": away, "folded": s.folded, "sidebarFrom": s.sidebar_from }));
 }

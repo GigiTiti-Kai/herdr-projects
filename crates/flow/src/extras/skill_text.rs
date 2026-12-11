@@ -33,7 +33,9 @@ Every command accepts `--json`. Below, `herdr-projects` stands for that path.
   Add `--chat` when the human plainly asked for a conversation with nothing to build (a consulting session, a
   discussion): the agent changes nothing, every stop of it waits for the human, and the task ends only when the human
   says so (`finish <id>`). Short for the setting `chat.only`; with `research.only` on too, chat wins.
-  Add a task only when the human asked for it: nothing adds tasks by itself.
+  Add a task only when the human asked for it: nothing adds tasks by itself. Work the human gave you directly is not
+  added: when it waits for CI, goes to another seat or is left for a later day, record it with `track` (below), which
+  the human allowed beforehand for those three times and no other.
   A task for GitHub issues of its own repo: add `--merge.closes <n>[,<n>…]`, and the board closes them when its work lands.
 - `herdr-projects delegate <id>`: put an agent on a task. It works in its own git worktree, as an ordinary herdr
   agent in its own herdr space. Any work setting can be chosen for this one task as `--<name> <value>`:
@@ -88,6 +90,31 @@ Every command accepts `--json`. Below, `herdr-projects` stands for that path.
   repo) in one go; one that works, waits, is to do or is pinned stays. `archive --repo NAME` archives a whole project
   with its tasks (stopping their agents and its coordinator) and `restore --repo NAME` brings it back as it was
   (`--on MACHINE`: a project of another machine, done there): only when the human asks.
+
+## Your own work, tracked (`track`)
+
+When the human gave the work to you directly (not through the board), it goes on the board only when one of these
+is about to start: you wait for CI, you hand it to another seat, or you leave it for a later day. A talk or a fix
+that ends in your seat leaves no row. `track` only records where the work stands: it starts no agent and sends
+nothing to any seat (to put an agent on work, that is `add` and `delegate`, above). Its input is one JSON object:
+
+    herdr-projects track open --json <<'EOF'
+    {{"op":"<new id>","repo":"<repo name or absolute path>","key":"<work id>","issue":"https://github.com/OWNER/REPO/issues/N","reason":"ci_wait","title":"<what the work is>","completed":"<what is checked done>","current":"<what you do now>","resumeWhen":"<what it waits for: the CI of PR #24 at head abc1234>","progress":{{"confirmed":3,"total":5}}}}
+    EOF
+
+- `reason`: `ci_wait`, `handoff` or `resume_later`. `repo` always: never your current folder by default. `issue` when
+  there is one (its words stay in the Issue); else `key`, a work id you make once and keep in your notes.
+- Every call has a fresh `op`, written in your notes before you send it. With no answer, send the same input with
+  the same `op` again: it answers as the first time. The answer is `{{"id":"app/7","revision":1}}`: keep both.
+- Then `track update` (`id`, `revision` as last answered, what changed), `track offer` (handing it on: what is done
+  and what to check on resuming), `track claim` (another seat takes it: once it is offered, or its seat is gone) and
+  `track done` (only once its finish conditions are checked: a merge or green CI alone is not done). A `revision`
+  that moved means someone changed it: read its `tracking` (`list --json`) and send what is still true.
+- A question for the human: `question` on open or update (`ask`, 2 to 6 `choices` each with its `result`,
+  `recommend`, `why`, `after`). The human answers on the board; the answer comes with your next call's answer
+  (`answer`). You never answer it yourself.
+- Run from an agent or a reviewer the board started, it answers `"managed": true` and writes nothing: the board tracks
+  that task already. Do nothing more with `track` there.
 
 If you are an agent or a reviewer the board itself started on a task, your rules were given to you at the start, and
 they come first: do nothing to the board beyond your own task unless a human explicitly told you to. An explicit

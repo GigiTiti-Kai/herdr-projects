@@ -46,6 +46,8 @@ fn clamp_pct(p: &Value) -> i64 { (number(p).round() as i64).clamp(0, 100) }
 /// finish; the finish line marks its work done, so its own done, error or idle is refused (HP-133).
 pub fn report(id: &str, r: Report) -> Res<Task> {
     let cur = find(id)?;
+    // A seat's own work the board tracks changes only by `track`: its seat, its revision, its finish conditions hold.
+    if crate::actions::track::tracked(&cur) { crate::fail!("{} is a seat's own work the board tracks: it changes with track, from the seat that holds it, at its revision (track update, offer or done; the human's answer: track answer, or the board's reply). docs/tracking.md. Nothing was done.", cur.s("id")); }
     if !r.own.is_empty() && ["done", "error", "idle"].contains(&r.state.as_str()) {
         if r.own == "reviewer" { crate::fail!("{} is the task you review, so you cannot mark it {}. Your review finishes when you end your turn; the board then decides from your findings and merges the work.", cur.s("id"), r.state); }
         crate::fail!("{} is your own task, so you cannot mark it {}. Your task finishes when you end your turn; the board then checks, reviews and merges it. To wait for the human instead, report it blocked.", cur.s("id"), r.state);
@@ -60,6 +62,7 @@ pub fn report(id: &str, r: Report) -> Res<Task> {
     let mark = if r.state == "done" { flow::spaces::tidy_mark(&cur, "merged", "") } else { None };
     let t = update(cur.s("id"), |t| {
         assert_unarchived(t)?;
+        if crate::actions::track::tracked(t) { crate::fail!("{} is a seat's own work the board tracks: it changes with track. Nothing was done.", t.s("id")); }
         if !r.title.is_empty() { retitle(t, &r.title); }
         if r.state == "blocked" {
             t.put("stage", "asks");

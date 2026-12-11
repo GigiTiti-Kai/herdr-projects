@@ -20,8 +20,27 @@ use crate::store::tasks::{assert_unarchived, find, get, update, Change, Task};
 /// Words a person typed for a task's agent (`by`: "you", or "coordinator"): noted as theirs, so its conversation says
 /// who said them, then told.
 pub fn reply(id: &str, text: &str, by: &str) -> Res<Said> {
-    if let Ok(t) = find(id) { crate::store::said_by::note_person(t.s("id"), by, text.trim()); }
+    if let Ok(t) = find(id) { if crate::actions::track::tracked(&t) { return tracked_reply(&t, text, &Err(by.into())); } crate::store::said_by::note_person(t.s("id"), by, text.trim()); }
     tell_as(id, text, false, true)
+}
+/// Words for a row a seat tracks (actions/track.rs): the answer to the question it asks, kept on the row for that seat.
+/// No agent of the board's is ever started on it, and nothing is sent to its seat. `by`: the seat that runs it, if any.
+pub fn tracked_reply(t: &Task, text: &str, by: &Result<Obj, String>) -> Res<Said> { answer_to(t.s("id"), text, by, "") }
+/// The board's reply box on such a row: held to the question it was opened on (`asked`, update/answer.rs).
+pub fn answered(id: &str, text: &str, asked: &str) -> Res<Said> { answer_to(id, text, &Err("you".into()), asked) }
+/// From another machine (its `tell`, its board's reply box): never from an agent of the board's or an autopilot turn
+/// there, nor from a caller that machine could not name; a seat answers as that seat, anyone else as the human.
+pub fn answered_far(id: &str, text: &str, req: &Value) -> Res<Said> {
+    let c = req.at("caller");
+    if req.b("autopilot") || c.b("agent") { crate::fail!("{id} asks the human: an agent of the board's does not answer for them. Nothing was sent."); }
+    if c.b("unknown") { crate::fail!("{id}: who sent this is not known ({}), and an answer is the human's. Nothing was done.", c.s("unknown")); }
+    let by = if c.at("seat").is_object() { Ok(obj(c.at("seat").clone())) } else { Err("you".to_string()) };
+    answer_to(id, text, &by, req.s("asked"))
+}
+fn answer_to(id: &str, text: &str, by: &Result<Obj, String>, asked: &str) -> Res<Said> {
+    let t = crate::actions::track::change::answer_now(id, text, by, asked)?;
+    let id = t.t("id");
+    Ok(say(t, format!("{id}: answered. Kept on its row for its seat, which reads it there.")))
 }
 /// Who runs this command: a coordinator where it runs in the Coordinator's own folder or in a coordinator's pane, else you.
 pub fn asker() -> &'static str {
@@ -39,6 +58,7 @@ pub fn tell(id: &str, text: &str, keep_intent: bool) -> Res<Said> { tell_as(id, 
 pub fn tell_as(id: &str, text: &str, keep_intent: bool, chat: bool) -> Res<Said> {
     let cur = find(id)?;
     assert_unarchived(&cur)?;
+    if crate::actions::track::tracked(&cur) { return tracked_reply(&cur, text, &Err("you".into())); }
     crate::land::park::refuse_busy(&cur)?; crate::land::park::refuse_foreign(&cur)?;
     let cid = cur.t("id");
     let typed = text.trim();
@@ -131,9 +151,10 @@ pub fn board_stop(id: &str) -> Res<Task> { stop_as(id, false).map(|(t, _)| t) }
 pub(crate) fn stop_as(id: &str, yours: bool) -> Res<(Task, Ended)> {
     let cur = find(id)?;
     assert_unarchived(&cur)?;
+    if crate::actions::track::tracked(&cur) { crate::fail!("{} is a seat's own work the board only tracks: no agent of the board's is on it to stop, and nothing is sent to its seat. Archive it to put the row away.", cur.s("id")); }
     let cid = cur.t("id");
     let none = |t: Task| (t, Ended::default());
-    if cur.s("stage") == "progress" { return update(&cid, |t| { t.put("stage", "todo"); t.put("app", Value::Null); t.put("msg", ""); Ok(Change::Write) }).map(none); }
+    if cur.s("stage") == "progress" { return update(&cid, |t| { if crate::actions::track::tracked(t) { crate::fail!("{} is a seat's own work the board only tracks: nothing to stop.", t.s("id")); } t.put("stage", "todo"); t.put("app", Value::Null); t.put("msg", ""); Ok(Change::Write) }).map(none); }
     // Every attempt stops with its task; one that waits for a pick, or is being compared, simply stops there.
     if !cur.arr("attempts").is_empty() && !cur.b("picked") && ["attempts", "pick", "reviewing"].contains(&cur.s("stage")) {
         let (n, mut ended) = (now(), Ended::default());

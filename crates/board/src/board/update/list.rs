@@ -153,7 +153,7 @@ pub fn relist(s: &mut State) {
     if let Some(a) = &s.ask { if !super::ask::still_valid(s, &a.valid) { s.ask = None; s.flash(format!("It changed while you were asked, so nothing was merged. Look at it again, then {}.", key_name("yes")), Ink::Yellow); } }
     // A reply belongs to the task it was started for: when that task is gone, the words are put away, nothing is sent.
     if s.reply && s.mode == Mode::New && !s.value().is_empty() && s.sel != s.reply_id && (!s.reply_id.is_empty() || s.current().is_some()) {
-        if !s.value().trim().is_empty() { s.draft_away = Some(Away { text: s.value(), to: s.reply_id.clone(), cwd: s.ctx.cwd.clone(), warned: false }); }
+        if !s.value().trim().is_empty() { s.draft_away = Some(Away { text: s.value(), to: s.reply_id.clone(), cwd: s.ctx.cwd.clone(), warned: false, asked: super::answer::held(s, &s.reply_id) }); }
         s.input.set_text(""); s.full = false;
         if !s.reply_id.is_empty() { s.reply = false; s.flash("The task you were replying to is gone. Nothing was sent; your words are put away.", Ink::Yellow); }
         else { s.flash("The row you were on is gone. Nothing was sent; your words for its coordinator are put away.", Ink::Yellow); }

@@ -10,6 +10,7 @@ pub mod plan;
 pub mod reviews;
 pub mod settings;
 pub mod status;
+pub mod tracking;
 
 use crate::board::keys::key_name;
 use crate::board::state::State;
@@ -53,6 +54,8 @@ pub fn panel(s: &mut State, t: &Theme, r: &Obj, width: usize, full: bool, fit: u
         repo_key: if r.b("host") { r.t("key") } else { s.data.keys.get(r.s("id").split('/').next().unwrap_or("")).cloned().unwrap_or_default() } };
     let mut cut = false;
     let (title, mut top, top_part, told) = status::status(&mut k, &c, r);
+    // A seat's own work the board tracks: what it was sent, right under where the task stands (panel/tracking.rs).
+    { let n = k.parts.len(); if let Err(why) = super::guard::part(|| tracking::tracking(&mut k, &c, r)) { k.parts.truncate(n); k.failed("Tracking", &why); } }
     // The description: whole on the full screen, its first few hundred characters beside the list.
     let desc = r.s("description").trim().to_string();
     let start = if full { desc.clone() } else { brief(&desc, 400, " …") };
@@ -85,7 +88,8 @@ pub fn panel(s: &mut State, t: &Theme, r: &Obj, width: usize, full: bool, fit: u
         if !whole.is_empty() && whole != told { let label = if pv.raw { format!("On the {}'s screen now", pv.who) } else if pv.who == "reviewer" { "The reviewer says".into() } else { "The agent said".into() }; let lines = k.wrap(&shown); k.text(&label, lines, 1, pv.raw); }
     }
     let n = k.parts.len();
-    let st = match super::guard::part(|| settings::settings(&mut k, &c, r)) { Ok(st) => st, Err(why) => { k.parts.truncate(n); k.failed("Settings", &why); settings::Drawn { rows: vec![], part: k.parts.len() - 1, cut: false, session: vec![] } } };
+    // A seat's own work has none of a worker's settings (worktree, merge, review): none are shown, nor the key to change them.
+    let st = if crate::shown::tracking::tracked(r) { settings::Drawn { rows: vec![], part: k.part(vec![]), cut: false, session: vec![] } } else { match super::guard::part(|| settings::settings(&mut k, &c, r)) { Ok(st) => st, Err(why) => { k.parts.truncate(n); k.failed("Settings", &why); settings::Drawn { rows: vec![], part: k.parts.len() - 1, cut: false, session: vec![] } } } };
     if st.cut { cut = true; }
     let (settings_part, rows) = (st.part, st.rows.clone());
     if full { return Kit::out(render(&k, true, true)); }

@@ -25,9 +25,9 @@ pub fn apply(s: &mut State, d: Done, fx: &mut Vec<Effect>) {
             Then::Archived(id) => { if let Some(r) = s.items.iter().find(|r| r.s("id") == id) { let mut r = (**r).clone(); r.remove("pending"); s.archive_undo = Some(r); } s.left = id; }
             Then::Left(id) => s.left = id,
             Then::AutoGone => { s.auto_open = false; s.editing = None; }
-            Then::Unsent { text, to } => {
+            Then::Unsent { text, to, asked } => {
                 s.just_sent.retain(|_, x| x.text != text.trim());
-                if s.input.is_empty() { s.input.set_text(&text); } else { s.draft_away = Some(Away { text, to, cwd: s.ctx.cwd.clone(), warned: false }); }
+                if s.input.is_empty() { s.input.set_text(&text); if !asked.is_empty() { super::answer::refused(s, &to, asked); } } else { s.draft_away = Some(Away { text, to, cwd: s.ctx.cwd.clone(), warned: false, asked }); }
             }
             Then::Leave => leave(s, fx),
             Then::Opened(id) => {

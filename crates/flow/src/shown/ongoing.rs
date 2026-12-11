@@ -26,7 +26,8 @@ pub fn unassigned(r: &Obj) -> bool { is_live(r) && !(is_agent(r) || (r.at("link"
 /// from its last report (`since`); one at work before that was kept, from when its task was added.
 pub fn ongoing(r: &Obj, now: i64) -> bool {
     let from = if r.at("progressFrom").is_number() { r.at("progressFrom") } else { r.at("created") };
-    by_hand(r) && from.is_number() && now - from.as_i64().unwrap_or(now) > AFTER
+    // A row a seat tracks waits for its end (CI, a handoff, a later day): never 運用中 (shown/tracking.rs).
+    by_hand(r) && !r.at("tracking").is_object() && from.is_number() && now - from.as_i64().unwrap_or(now) > AFTER
 }
 /// The section a row stands in: its group, 運用中, or ready to close.
 pub fn section_of(r: &Obj, now: i64) -> &'static str { if ongoing(r, now) { ONGOING } else if ready_to_close(r) { READY_TO_CLOSE } else { group_of(r) } }

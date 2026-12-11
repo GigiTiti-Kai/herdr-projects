@@ -54,7 +54,7 @@ fn a_task_agents_chat_shows_your_words_the_moment_you_send_them_and_takes_them_b
     s.typed("and h");
     let _ = s.hold("enter");
     assert_eq!(crate::board_chat::chat(&mut s, 120).boxed[..1].to_vec(), v(&["and h"]));
-    let _ = update(&mut s.s, Event::Done(Done { about: id.clone(), kind: "Tell".into(), ok: false, then: vec![sw::board::job::Then::Unsent { text: "and h".into(), to: id.clone() }], ..Done::fail("its agent is gone") }));
+    let _ = update(&mut s.s, Event::Done(Done { about: id.clone(), kind: "Tell".into(), ok: false, then: vec![sw::board::job::Then::Unsent { text: "and h".into(), to: id.clone(), asked: String::new() }], ..Done::fail("its agent is gone") }));
     assert!(!s.s.just_sent.contains_key(&id) && s.s.value() == "and h", "{:?}", s.s.just_sent);
 }
 

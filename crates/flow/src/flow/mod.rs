@@ -3,6 +3,7 @@ pub mod chat;
 pub mod git;
 pub mod handled_turn;
 pub mod live;
+pub mod owner_seat;
 pub mod pane_owner;
 pub mod seats;
 pub mod send;

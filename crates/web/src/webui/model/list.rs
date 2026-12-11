@@ -23,7 +23,7 @@ pub fn row_of(s: &State, t: &Theme, r: &Obj, now: i64) -> Value {
     json!({
         "id": r.s("id"), "label": id_label(if r.b("rid") { r.s("rid") } else { r.s("id") }), "tag": row_tag(r, &s.data.keys), "host": r.s("host"), "title": bare_title(s, r), "kind": crate::board::view::kind::chip(r), // `kind`: the chip before its title (view/kind.rs)
         "strong": false, "mark": m.s("t"), "markDim": m.b("d"), "markBold": m.b("b"), "color": status_ink(r).name(), "live": is_live(r),
-        "says": pieces(&if unassigned(r) { crate::board::view::measured::line(s, r, sentence(r)) } else { sentence(r) }), "progress": if live { json!(r.f("progress").clamp(0.0, 100.0)) } else { Value::Null },
+        "says": pieces(&if unassigned(r) && !crate::shown::tracking::tracked(r) { crate::board::view::measured::line(s, r, sentence(r)) } else { sentence(r) }), "progress": if live { json!(r.f("progress").clamp(0.0, 100.0)) } else { Value::Null },
         "percent": f.percent.text().trim(), "eta": f.eta.text(), "review": pieces(&f.review), "pr": pieces(&f.pr), "prUrl": crate::review_page::render::web_url(r.s("pr")),
         "time": format!("{}{}", f.elapsed, if f.ago { " ago" } else { "" }), "quiet": (r.s("state") == "done"),
         "pinned": r.b("pinned"), "archived": r.b("archivedAt"), "app": r.s("app"), "made": r.at("automation").b("id"), // `made`: by an automation (its [auto] tag is dimmed, as every tag is)

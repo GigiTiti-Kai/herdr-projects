@@ -37,8 +37,8 @@ pub fn marks_of(t: &Obj) -> Vec<String> {
 /// When the thing a mark stands for happened.
 pub fn mark_at(t: &Obj, mark: &str) -> i64 { if mark == "added" { t.i("created") } else { mark.rsplit(':').next().and_then(|x| x.parse().ok()).unwrap_or(0) } }
 pub struct Happened { pub event: String, pub task: Obj, pub at: i64 }
-/// What happened since the last look, and what is seen now. A task that is gone is forgotten; an archived one is noted
-/// and fires nothing.
+/// What happened since the last look, and what is seen now. A task that is gone is forgotten; an archived one, and a
+/// seat's own work the board only tracks (docs/tracking.md: it starts nothing for it), is noted and fires nothing.
 pub fn new_events(tasks: &[Obj], seen: Option<&Obj>) -> (Vec<Happened>, Obj, bool) {
     let mut next = Obj::new();
     let mut events = vec![];
@@ -46,7 +46,7 @@ pub fn new_events(tasks: &[Obj], seen: Option<&Obj>) -> (Vec<Happened>, Obj, boo
         let marks = marks_of(t);
         let had = seen.and_then(|s| s.get(t.s("id"))).map(strings);
         next.put(t.s("id"), marks.clone());
-        if t.b("archivedAt") { continue; }
+        if t.b("archivedAt") || crate::shown::tracking::tracked(t) { continue; }
         for m in &marks { if !had.as_ref().map(|h| h.contains(m)).unwrap_or(false) { events.push(Happened { event: m.split(':').next().unwrap_or("").into(), task: t.clone(), at: mark_at(t, m) }); } }
     }
     let changed = Value::Object(next.clone()) != seen.cloned().map(Value::Object).unwrap_or(Value::Null);
