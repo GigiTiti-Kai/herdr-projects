@@ -1,17 +1,19 @@
-//! The key that opens the selected task's link in the browser: its report when it has one, else its pull request. It
-//! opens with this machine's own opener (a job: core/opener.rs); where nothing can open it the link is copied (OSC 52)
-//! and the board says so. On the web board the page opens it.
+//! The key that opens the selected task's link in the browser: its report when it has one, else its pull request, else
+//! the Issue of a row a seat tracks (actions/track.rs). It opens with this machine's own opener (a job: core/opener.rs);
+//! where nothing can open it the link is copied (OSC 52) and the board says so. On the web board the page opens it.
 use super::Effect;
 use crate::board::job::Job;
 use crate::board::state::State;
 use crate::json::*;
 use crate::shown::ink::Ink;
 
-/// The task's link, and what it is: ("report", its link), else ("pull request", its address).
+/// The task's link, and what it is: ("report", its link), else ("pull request", its address), else ("issue", the
+/// Issue a seat's tracked work is for).
 pub fn of(r: &Obj) -> Option<(&'static str, String)> {
     let rep = r.at("report");
     if rep.is_object() && rep.b("link") { return Some(("report", rep.t("link"))); }
     if r.b("pr") { return Some(("pull request", r.t("pr"))); }
+    if r.at("tracking").b("issue") { return Some(("issue", r.at("tracking").t("issue"))); }
     None
 }
 fn is_web(link: &str) -> bool { link.starts_with("http://") || link.starts_with("https://") }

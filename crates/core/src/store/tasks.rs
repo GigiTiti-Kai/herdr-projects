@@ -117,21 +117,27 @@ pub fn set(id: &str, fields: Value) -> Res<Task> { patch(id, |t| { if let Value:
 pub fn save(t: &Task) -> Res<()> { write_json(&task_file(t.s("id")), &Value::Object(t.clone())) }
 
 /// A new task in the repo of `folder`, as to do.
-pub fn create(folder: &Path, title: &str, description: &str, owner: Option<&str>) -> Res<Task> {
+pub fn create(folder: &Path, title: &str, description: &str, owner: Option<&str>) -> Res<Task> { create_with(folder, title, description, owner, Obj::new()) }
+/// The same with fields of its own from its first write (`extra`, over the to-do ones): a row that is whole from the
+/// moment it is seen (actions/track.rs), never a to-do row changed a moment later.
+pub fn create_with(folder: &Path, title: &str, description: &str, owner: Option<&str>, extra: Obj) -> Res<Task> {
     let (name, root) = repos::repo_of(folder)?;
     super::archived_repos::refuse_archived(&name)?;
     let t = titles::titled(title, description);
     if t.title.is_empty() { crate::fail!("A task needs a title."); }
-    with_lock(&format!("seq:{name}"), || {
+    with_seq(&name, || {
         let seq = tasks_dir().join(&name).join("seq");
         let n = read_json(&seq).map(|v| number(&v) as i64).unwrap_or(0) + 1;
         write_json(&seq, &json!(n))?;
         let now = now();
-        let task = obj(json!({ "id": format!("{name}/{n}"), "repo": name, "n": n, "root": root.display().to_string(), "title": t.title,
+        let mut task = obj(json!({ "id": format!("{name}/{n}"), "repo": name, "n": n, "root": root.display().to_string(), "title": t.title,
             "description": t.description, "owner": owner.map(String::from).unwrap_or_else(me), "app": null,
             "stage": "todo", "msg": "", "created": now, "at": now, "pinned": false, "archivedAt": null, "settings": {} }));
+        for (k, v) in extra { task.insert(k, v); }
         save(&task)?;
         Ok(task)
     })
 }
+/// A repo's numbering lock: what looks at every task of a repo and adds one as one step holds it (actions/track.rs).
+pub fn with_seq<T>(repo: &str, f: impl FnOnce() -> Res<T>) -> Res<T> { with_lock(&format!("seq:{repo}"), f) }
 pub fn remove(id: &str) { let _ = fs::remove_dir_all(dir_of(id)); }

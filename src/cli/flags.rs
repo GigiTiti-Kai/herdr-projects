@@ -55,6 +55,7 @@ fn takes(cmd: &str, sub: &str) -> Option<Takes> {
         "add" | "new" => s(ADD),
         "list" | "ls" => f(LIST),
         "report" => f(&["state", "kind", "msg", "title", "progress", "eta", "desc", "repo"]),
+        "track" => f(&[]),
         "describe" | "rename" | "tell" | "stop" | "start" | "pick" | "review" | "retry" | "fix" | "finish" | "details" | "clear" | "close" => f(&[]),
         "pin" | "unpin" => f(&["on"]),
         "restore" | "unarchive" => f(&["repo", "on"]),

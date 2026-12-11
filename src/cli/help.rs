@@ -11,6 +11,10 @@ pub const HELP: &str = r#"herdr-projects: a work board for herdr
   herdr-projects list [--archived] [--all] [--pinned] [--query TEXT] [--json]
   herdr-projects report <id> --state idle|working|blocked|done|error [--kind question|permission|auth] [--msg TEXT] [--title TEXT]
                          [--progress 0-100] [--eta MINUTES]   (your own task, with --state working: how far, and minutes left)
+  herdr-projects track open|update|offer|claim|answer|done [--json] < input.json
+                                      a seat's own work, on the board only once it waits for CI, goes to another seat
+                                      or is left for later: one JSON object on its input; one row per piece of work,
+                                      changed only by the seat that holds it, at its revision (docs/tracking.md)
   herdr-projects describe <id> <text>          write or replace a task's description
   (a title is at most 60 characters: a longer one is shortened at a word, its full text kept in the description)
   (an <id> is repo/134; every repo has a short key, made from its name, and HSW-134 names the same task, in any

@@ -80,6 +80,8 @@ pub fn delegate(id: &str, asked: Vec<(String, Value)>) -> Res<Task> { delegate_w
 /// and one that waits already is only started early with `now`.
 pub fn delegate_with(id: &str, asked: Vec<(String, Value)>, w: Wait) -> Res<Task> {
     let cur = find(id)?;
+    // A seat's own work the board tracks (actions/track.rs): that seat works it, never a second one of the board's.
+    if crate::actions::track::tracked(&cur) { crate::fail!("{} is a seat's own work the board only tracks: no agent of the board's is put on it. New work is a task of its own (herdr-projects add).", cur.s("id")); }
     if cur.s("stage") == after::STAGE && !w.now && w.after.is_none() && asked.is_empty() { crate::fail!("{}", after::still_waits(&cur)); }
     let deps = match &w.after { Some(r) => Some(after::checked(Some(cur.s("id")), r)?), None => None };
     let asked: Vec<(String, Value)> = asked.into_iter().filter(|(_, v)| !(v.is_null() || *v == json!(""))).collect();

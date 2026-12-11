@@ -46,6 +46,7 @@ pub fn enter(s: &mut State, text: &str, r: Option<&Obj>, fx: &mut Vec<Effect>) {
     let words = s.value();
     let reply_to = if s.reply { r.cloned() } else { None };
     match &reply_to {
+        Some(r) if super::answer::send(s, r, words.trim(), fx) => {} // a seat's own work: the answer to its question, kept on its row
         // A reply to one of this machine's tasks that never had an agent starts one with that message.
         Some(r) if !r.b("host") && !is_agent(r) && ["todo", "progress"].contains(&r.s("stage")) => fx.push(Effect::Run(Job::Tell { id: r.t("id"), text: words.trim().to_string(), fresh: true })),
         Some(r) if has_agent(r) => {
@@ -239,7 +240,7 @@ pub fn flip_reply(s: &mut State, r: Option<&Obj>) {
     if s.reply && (r.is_some() || super::coords::talking(s).is_some()) { s.reply = false; s.panel_top = 0; return relist(s); }
     let Some(r) = r else { super::coords::flip(s); return };
     if r.b("archivedAt") { return s.flash(read_only(), Ink::Yellow); }
-    s.reply = true; s.reply_id = r.t("id");
+    s.reply = true; s.reply_id = r.t("id"); super::answer::opens(s, r);
 }
 pub fn move_by(s: &mut State, d: i64) { step(s, d); }
 pub fn toggle_archive(s: &mut State) {

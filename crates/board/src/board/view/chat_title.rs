@@ -38,7 +38,7 @@ fn coordinator_kind(s: &State, t: &Target) -> &'static str {
 fn task_kind(r: &Obj) -> &'static str {
     let tk = r.at("snap").at("talk");
     let who = if tk.b("who") { tk.t("who") } else { crate::flow::talk::talker(r).to_string() };
-    if who == "reviewer" { "Reviewer" } else { "Agent" }
+    if crate::shown::tracking::tracked(r) { "Answer" } else if who == "reviewer" { "Reviewer" } else { "Agent" }
 }
 /// The coordinator the chat talks to: a row's, or the top row's by default (this machine's top-level one).
 pub fn coordinator(s: &State) -> Option<Target> {

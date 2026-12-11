@@ -100,6 +100,8 @@ pub fn says_under(s: &State, r: &Obj, says_beside_shown: bool) -> Inked {
     if is_auto(r) { return auto_said(s, r, if says_beside_shown { "why" } else { "all" }); }
     if let Some(p) = pending_said(r.at("pending")) { return p; }
     let said = sentence(r);
+    // A seat's own work says whose it is itself: never `エージェントなし` (shown/tracking.rs).
+    if crate::shown::tracking::tracked(r) { return said; }
     if unassigned(r) { return super::measured::line(s, r, said); }
     if !said.is_empty() { return said; }
     Inked::of(if in_review(r) { "Not reviewed" } else if reviewer_mark(r) { "Under review" } else if r.s("state") == "working" { "Working" } else { "Needs you" }, Ink::Soft)

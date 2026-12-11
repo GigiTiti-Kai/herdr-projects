@@ -21,6 +21,7 @@ pub fn words(s: &State, j: &Job) -> Option<(String, String)> {
     match j {
         Job::Tell { fresh: true, .. } | Job::Delegate { .. } => w("Starting", "start"),
         Job::Tell { .. } => w("Sending", "send"),
+        Job::Answer { .. } => w("Answering", "answer"),
         Job::Approve { seen: Some(_), .. } => w("Merging", "merge"),
         Job::Approve { .. } => w("Approving", "approve"),
         Job::FinishAnyway { .. } => w("Finishing as it is", "finish it"),

@@ -20,8 +20,18 @@ use crate::store::tasks::{assert_unarchived, find, get, update, Change, Task};
 /// Words a person typed for a task's agent (`by`: "you", or "coordinator"): noted as theirs, so its conversation says
 /// who said them, then told.
 pub fn reply(id: &str, text: &str, by: &str) -> Res<Said> {
-    if let Ok(t) = find(id) { crate::store::said_by::note_person(t.s("id"), by, text.trim()); }
+    if let Ok(t) = find(id) { if crate::actions::track::tracked(&t) { return tracked_reply(&t, text, &Err(by.into())); } crate::store::said_by::note_person(t.s("id"), by, text.trim()); }
     tell_as(id, text, false, true)
+}
+/// Words for a row a seat tracks (actions/track.rs): the answer to the question it asks, kept on the row for that seat.
+/// No agent of the board's is ever started on it, and nothing is sent to its seat. `by`: the seat that runs it, if any.
+pub fn tracked_reply(t: &Task, text: &str, by: &Result<Obj, String>) -> Res<Said> { answer_to(t.s("id"), text, by, "") }
+/// The board's reply box on such a row: held to the question it was opened on (`asked`, update/answer.rs).
+pub fn answered(id: &str, text: &str, asked: &str) -> Res<Said> { answer_to(id, text, &Err("you".into()), asked) }
+fn answer_to(id: &str, text: &str, by: &Result<Obj, String>, asked: &str) -> Res<Said> {
+    let t = crate::actions::track::change::answer_now(id, text, by, asked)?;
+    let id = t.t("id");
+    Ok(say(t, format!("{id}: answered. Kept on its row for its seat, which reads it there.")))
 }
 /// Who runs this command: a coordinator where it runs in the Coordinator's own folder or in a coordinator's pane, else you.
 pub fn asker() -> &'static str {
@@ -39,6 +49,7 @@ pub fn tell(id: &str, text: &str, keep_intent: bool) -> Res<Said> { tell_as(id, 
 pub fn tell_as(id: &str, text: &str, keep_intent: bool, chat: bool) -> Res<Said> {
     let cur = find(id)?;
     assert_unarchived(&cur)?;
+    if crate::actions::track::tracked(&cur) { return tracked_reply(&cur, text, &Err("you".into())); }
     crate::land::park::refuse_busy(&cur)?; crate::land::park::refuse_foreign(&cur)?;
     let cid = cur.t("id");
     let typed = text.trim();
@@ -131,6 +142,7 @@ pub fn board_stop(id: &str) -> Res<Task> { stop_as(id, false).map(|(t, _)| t) }
 pub(crate) fn stop_as(id: &str, yours: bool) -> Res<(Task, Ended)> {
     let cur = find(id)?;
     assert_unarchived(&cur)?;
+    if crate::actions::track::tracked(&cur) { crate::fail!("{} is a seat's own work the board only tracks: no agent of the board's is on it to stop, and nothing is sent to its seat. Archive it to put the row away.", cur.s("id")); }
     let cid = cur.t("id");
     let none = |t: Task| (t, Ended::default());
     if cur.s("stage") == "progress" { return update(&cid, |t| { t.put("stage", "todo"); t.put("app", Value::Null); t.put("msg", ""); Ok(Change::Write) }).map(none); }

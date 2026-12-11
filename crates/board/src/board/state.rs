@@ -121,8 +121,9 @@ pub struct State {
     pub selection_rows: Vec<SelRow>, pub selection_layout: String,
     pub sel: String, pub top: usize, pub stick: String, pub top_free: bool,
     pub all_done: bool, pub archive_view: bool, pub archive_back: Option<Back>, pub archive_undo: Option<Obj>,
-    /// Who the chat talks to: the selected task's agent after space (`reply`), the Coordinator otherwise.
-    pub reply: bool, pub reply_id: String,
+    /// Who the chat talks to: the selected task's agent after space (`reply`), the Coordinator otherwise. On a row a
+    /// seat tracks, the question the box was opened on (`reply_asked`, update/answer.rs): an answer is to that one only.
+    pub reply: bool, pub reply_id: String, pub reply_asked: String,
     pub side: bool, pub full: bool, pub panel_top: usize, pub panel_height: usize, pub panel_length: usize, pub width: usize,
     pub mode: Mode, pub menu: Option<Menu>, pub ask: Option<Ask>, pub by_repo: bool, pub draft_away: Option<Away>,
     pub auto_open: bool, pub auto_at: i64,
@@ -180,7 +181,7 @@ impl State {
         State {
             ctx, web: Web::default(), data, remotes: BTreeMap::new(), listed_at: None, seeking: false, order: vec![], sidebar_from: None, own_order: None, sidebar_names: BTreeMap::new(), items: vec![], rows: vec![], grouped: vec![], whole: false, autos: vec![], jobs: vec![], steps: vec![],
             selection_rows: vec![], selection_layout: String::new(), sel: String::new(), top: 0, stick: String::new(), top_free: false,
-            all_done: false, archive_view: false, archive_back: None, archive_undo: None, reply: false, reply_id: String::new(),
+            all_done: false, archive_view: false, archive_back: None, archive_undo: None, reply: false, reply_id: String::new(), reply_asked: String::new(),
             side: false, full: false, panel_top: 0, panel_height: 1, panel_length: 0, width: 120,
             mode: Mode::New, menu: None, ask: None, by_repo: false, draft_away: None, auto_open: false, auto_at: -1, folded: Default::default(), scope: String::new(), show: 0, show_n: vec![], show_hits: vec![], by_machine: false, bands: vec![],
             filter: String::new(), msg: String::new(), msg_kind: Ink::Muted, chat_open: true, chat_folded: false, just_sent: HashMap::new(), chat_at: None, chat_fit: None, chat_rows: None,

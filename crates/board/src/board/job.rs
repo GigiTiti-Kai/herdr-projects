@@ -9,6 +9,8 @@ use crate::shown::ink::Ink;
 pub enum Job {
     /// A message to a task's agent (or one that starts it). `fresh`: the task had no agent yet.
     Tell { id: String, text: String, fresh: bool },
+    /// The human's answer to the question a row a seat tracks asks (`asked`: that question, as the box saw it).
+    Answer { id: String, text: String, asked: String },
     /// `now`: a task that waits for others (after.rs) starts without waiting.
     Delegate { id: String, name: String, now: bool },
     Approve { id: String, seen: Option<(Value, Value)>, anyway: bool },
@@ -66,7 +68,7 @@ impl Job {
     /// The row this job acts on: a task's id (another machine's as `host:id`), an automation's row; "" for the rest.
     pub fn about(&self) -> String {
         match self {
-            Job::Tell { id, .. } | Job::Delegate { id, .. } | Job::Approve { id, .. } | Job::FinishAnyway { id } | Job::Retry { id } | Job::CarryOn { id }
+            Job::Tell { id, .. } | Job::Answer { id, .. } | Job::Delegate { id, .. } | Job::Approve { id, .. } | Job::FinishAnyway { id } | Job::Retry { id } | Job::CarryOn { id }
             | Job::SendFailure { id } | Job::SendError { id } | Job::SendReview { id } | Job::Stop { id, .. } | Job::Pin { id, .. } | Job::Archive { id, .. } | Job::Close { id, .. } | Job::ArchiveNow { id, .. }
             | Job::Restore { id, .. } | Job::Clear { id, .. } | Job::Pick { id, .. } | Job::Describe { id, .. } | Job::OpenAgent { id, .. } => id.clone(),
             Job::AutoTurn { id, .. } | Job::AutoFire { id } | Job::AutoRemove { id, .. } => format!("auto:{id}"),
@@ -141,7 +143,7 @@ impl Done {
 /// Words that did not go out are never lost: the board puts them back.
 pub fn run(job: Job) -> Done {
     let unsent = match &job {
-        Job::Tell { id, text, .. } => Some((text.clone(), id.clone())),
+        Job::Tell { id, text, .. } | Job::Answer { id, text, .. } => Some((text.clone(), id.clone())),
         Job::CoordSend { text, about, .. } => Some((text.clone(), about.clone())),
         Job::Add { text, .. } => Some((text.clone(), String::new())),
         Job::Describe { id, text } => Some((text.clone(), id.clone())),
@@ -165,6 +167,7 @@ fn run_one(job: Job) -> Done {
                 if !fresh && out.msg == "Sent to the agent" { d.flash = Some((out.msg, Ink::Plain)); } // plainly sent: the box shows your words (said only with the chat hidden)
                 d
             }
+            Job::Answer { id, text, asked } => green(talk::answered(&id, &text, &asked)?.msg),
             Job::Delegate { id, name, now } => {
                 let t = start::delegate_with(&id, vec![], crate::after::Wait { now, ..Default::default() })?;
                 green(if let Some(w) = crate::after::waiting_words(&t) { format!("{name} {w}.") } else if t.s("stage") == "attempts" { format!("{} attempts are on {name}.", t.arr("attempts").len()) } else if t.s("stage") == "queued" { format!("{name} is {}.", crate::shown::queue::words(&crate::flow::live::saved(&t))) } else { format!("An agent is on {name}.") })

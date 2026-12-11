@@ -19,10 +19,12 @@ pub fn seat_of<'a>(rules: &'a [(String, Vec<String>)], r: &Obj) -> Option<&'a st
     let title = r.s("title").to_lowercase();
     rules.iter().find(|(_, words)| words.iter().any(|w| title.contains(w.as_str()))).map(|(n, _)| n.as_str())
 }
-/// Does this row get the measured line 2: at work, by hand, with no agent of the board's.
-pub fn measured(r: &Obj) -> bool { by_hand(r) && unassigned(r) }
-/// Is herdr worth reading for these tasks without any agent task: one is worked by hand.
-pub fn wanted(tasks: &[Arc<Task>]) -> bool { tasks.iter().any(|t| t.s("stage") == "progress" && !t.b("archivedAt")) }
+/// Does this row get the measured line 2: at work, by hand, with no agent of the board's, and no seat that tracks it
+/// (its line says that seat: shown/tracking.rs).
+pub fn measured(r: &Obj) -> bool { by_hand(r) && unassigned(r) && !r.at("tracking").is_object() }
+/// Is herdr worth reading for these tasks without any agent task: one is worked by hand, or a seat tracks one that is
+/// not done (where that seat is: flow/owner_seat.rs).
+pub fn wanted(tasks: &[Arc<Task>]) -> bool { tasks.iter().any(|t| !t.b("archivedAt") && (t.s("stage") == "progress" || (t.at("tracking").is_object() && t.s("stage") != "done"))) }
 /// A pane id as herdr writes it (`wEN:p1`, `wBQ:p1K`, and past 9 `wEN:pA` … `wEN:pZ`) in a row's message.
 pub fn panes_named(msg: &str) -> Vec<String> {
     let mut out: Vec<String> = crate::re!(r"w[0-9A-Z][0-9A-Za-z]{0,5}:p[0-9A-Za-z]{1,4}").find_iter(msg).map(|m| m.as_str().to_string()).collect();
